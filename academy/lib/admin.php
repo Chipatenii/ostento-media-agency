@@ -42,31 +42,15 @@ function require_admin(): array
     return $student;
 }
 
-/* A per-administrator form token, on top of the same-origin check. It cannot
-   be computed without the server's secret key. */
-function csrf_token(array $admin): string
-{
-    $key = setting('SUPABASE_SECRET_KEY') ?: setting('SUPABASE_PUBLISHABLE_KEY');
-    return hash_hmac('sha256', 'academy-admin|' . $admin['user']['id'], $key);
-}
-
+/* Form protection is shared with the student forms (validate.php). */
 function csrf_field(array $admin): string
 {
-    return '<input type="hidden" name="csrf" value="' . h(csrf_token($admin)) . '">';
+    return form_field($admin);
 }
 
-/* True for a genuine form submission from this site; stops anything else. */
 function admin_posted(array $admin): bool
 {
-    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
-        return false;
-    }
-    $token = is_string($_POST['csrf'] ?? null) ? $_POST['csrf'] : '';
-    if (!same_origin() || !hash_equals(csrf_token($admin), $token)) {
-        http_response_code(403);
-        exit('This form has expired. Go back, reload the page and try again.');
-    }
-    return true;
+    return form_posted($admin);
 }
 
 function rpc(string $name, array $args, array $admin): mixed
@@ -100,23 +84,6 @@ function redirect_to(string $url): never
 {
     header('Location: ' . $url, true, 303);
     exit;
-}
-
-function post_text(string $name): string
-{
-    $value = $_POST[$name] ?? '';
-    return is_string($value) ? trim(str_replace("\r\n", "\n", $value)) : '';
-}
-
-/** One item per line, blank lines dropped. */
-function post_lines(string $name): array
-{
-    return array_values(array_filter(array_map('trim', explode("\n", post_text($name))), 'strlen'));
-}
-
-function post_flag(string $name): bool
-{
-    return ($_POST[$name] ?? '') === '1';
 }
 
 /* "1,500" or "1500.50" ZMW to minor units. Blank means free. */
@@ -211,7 +178,8 @@ function remove_cover_upload(?string $cover): void
 function admin_page_start(string $title, string $current): void
 {
     academy_page_start(['title' => $title . ' | Academy admin']);
-    $links = ['courses' => ['/academy/admin/', 'Courses'], 'reviews' => ['/academy/admin/reviews.php', 'Reviews']];
+    $links = ['courses' => ['/academy/admin/', 'Courses'], 'students' => ['/academy/admin/students.php', 'Students'],
+        'memberships' => ['/academy/admin/memberships.php', 'Memberships'], 'reviews' => ['/academy/admin/reviews.php', 'Reviews']];
     ?>
     <main id="main" class="standalone-main admin-main">
         <section class="section academy-page">
@@ -226,14 +194,15 @@ function admin_page_start(string $title, string $current): void
     <?php
 }
 
-function admin_page_end(): void
+/** @param string[] $scripts as for academy_page_end() */
+function admin_page_end(array $scripts = []): void
 {
     ?>
             </div>
         </section>
     </main>
     <?php
-    academy_page_end();
+    academy_page_end($scripts);
 }
 
 function admin_notice(?string $saved, ?string $error): void

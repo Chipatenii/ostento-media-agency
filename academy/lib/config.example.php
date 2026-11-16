@@ -33,4 +33,34 @@ return [
     // administrators can use the admin console before students are let in.
     // Nobody can create an account through it.
     'SIGN_IN_ENABLED' => false,
+
+    // Lesson video, on Cloudflare Stream. Leave empty until video is set up;
+    // lessons work without it. Cloudflare dashboard > Stream.
+    'CLOUDFLARE_ACCOUNT_ID' => '',
+    // An API token allowed "Stream: Edit" for this account only.
+    'CLOUDFLARE_STREAM_API_TOKEN' => '',
+    // A Stream signing key (Stream > Signing keys): its id, and the pem
+    // exactly as Cloudflare returns it (base64).
+    'CLOUDFLARE_STREAM_KEY_ID' => '',
+    'CLOUDFLARE_STREAM_KEY_PEM' => '',
+    // The customer-<code> part of your Stream delivery address.
+    'CLOUDFLARE_STREAM_CUSTOMER_CODE' => '',
+    // The secret Cloudflare shows when you set the webhook address to
+    // https://ostentomedia-agency.com/academy/api/stream-webhook.php
+    'CLOUDFLARE_STREAM_WEBHOOK_SECRET' => '',
+
+    // Payments, through Lipila. Phase 1 is SANDBOX ONLY: real charging is
+    // locked in academy/lib/payments.php until it has been verified.
+    'PAYMENTS_ENABLED' => false,
+    'LIPILA_ENVIRONMENT' => 'sandbox',
+    'LIPILA_API_KEY' => '',
+    // Current and previous webhook secrets (base64, 32 bytes), comma-separated.
+    'LIPILA_WEBHOOK_SECRETS' => '',
+    // Exact HTTPS host names of Lipila's card checkout pages, comma-separated.
+    'LIPILA_CHECKOUT_HOSTS' => '',
+    // A sandbox run must use a separate sandbox Supabase project: both
+    // addresses are required, must differ, and SUPABASE_URL must be the sandbox.
+    'COMMERCE_PRODUCTION_SUPABASE_URL' => '',
+    'LIPILA_SANDBOX_SUPABASE_URL' => '',
+    'LIPILA_SANDBOX_SITE_URL' => '',
 ];

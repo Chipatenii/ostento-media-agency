@@ -49,6 +49,44 @@ function seed_lessons(): array
     return $lessons;
 }
 
+function has_access(string $userId, string $courseId): bool
+{
+    global $state;
+    $e = $state['enrollments'][$userId . '|' . $courseId] ?? null;
+    if ($e && $e['status'] === 'active' && ($e['expires_at'] === null || strtotime($e['expires_at']) > time())) {
+        return true;
+    }
+    return membership_for($userId, $courseId) !== null;
+}
+
+/* A live membership whose plan includes the course. */
+function membership_for(string $userId, string $courseId): ?array
+{
+    global $state;
+    foreach ($state['subscriptions'] ?? [] as $sub) {
+        if ($sub['user_id'] === $userId && in_array($sub['status'], ['active', 'cancelled'], true)
+            && $sub['current_period_end'] && strtotime($sub['current_period_end']) > time()
+            && in_array($sub['plan_id'] . '|' . $courseId, $state['plan_courses'] ?? [], true)) {
+            return $sub;
+        }
+    }
+    return null;
+}
+
+function public_attempt(array $a): array
+{
+    unset($a['redirect_url']);
+    return $a;
+}
+
+function service_only(): void
+{
+    global $apikey;
+    if ($apikey !== SECRET) {
+        reply(401, ['message' => 'permission denied']);
+    }
+}
+
 function caller_is_admin(): bool
 {
     global $state;
@@ -153,7 +191,8 @@ $apikey = $_SERVER['HTTP_APIKEY'] ?? '';
 $state['log'][] = ['method' => $method, 'path' => $path, 'query' => $query, 'apikey' => $apikey,
     'auth' => isset($_SERVER['HTTP_AUTHORIZATION'])];
 
-if (!in_array($apikey, [PUBLISHABLE, SECRET], true)) {
+// Cloudflare (/client/v4/) and Lipila (/api/v1/) requests carry their own keys.
+if ((str_starts_with($path, '/auth/') || str_starts_with($path, '/rest/')) && !in_array($apikey, [PUBLISHABLE, SECRET], true)) {
     reply(401, ['message' => 'Invalid API key']);
 }
 
@@ -236,12 +275,383 @@ switch (true) {
         reply(200, filtered($rows, $query));
 
     case $method === 'GET' && $path === '/rest/v1/lessons':
-        // Without an enrolment only an administrator sees lessons directly.
-        reply(200, caller_is_admin() ? filtered($state['lessons'], $query) : []);
+        // Published lessons of courses the caller can access; everything for an administrator.
+        $u = bearer_user();
+        $rows = caller_is_admin() ? $state['lessons'] : array_filter($state['lessons'],
+            fn ($l) => $u && $l['is_published'] && has_access($u['id'], $l['course_id']));
+        reply(200, filtered($rows, $query));
 
     case $method === 'GET' && $path === '/rest/v1/course_reviews':
-        $rows = caller_is_admin() ? $state['reviews'] : array_filter($state['reviews'], fn ($r) => $r['status'] === 'approved');
+        $u = bearer_user();
+        $rows = caller_is_admin() ? $state['reviews'] : array_filter($state['reviews'],
+            fn ($r) => $r['status'] === 'approved' || ($u && $r['student_id'] === $u['id']));
         reply(200, filtered($rows, $query));
+
+    case $method === 'GET' && in_array($path, ['/rest/v1/lesson_progress', '/rest/v1/certificates'], true):
+        $u = bearer_user();
+        $table = $path === '/rest/v1/certificates' ? 'certificates' : 'progress';
+        $rows = $u ? array_filter($state[$table] ?? [], fn ($r) => $r['user_id'] === $u['id']) : [];
+        unset($query['revoked_at']);
+        reply(200, filtered($rows, $query));
+
+    case $method === 'POST' && preg_match('#^/client/v4/accounts/([^/]+)/stream/direct_upload$#', $path, $m) === 1:
+        // Cloudflare Stream, for the video tests.
+        if (($_SERVER['HTTP_AUTHORIZATION'] ?? '') !== 'Bearer cf_test_token' || $m[1] !== 'cf_account') {
+            reply(403, ['success' => false, 'errors' => [['message' => 'Authentication error']]]);
+        }
+        $state['stream_uploads'][] = $body;
+        reply(200, ['success' => true, 'result' => ['uploadURL' => 'https://upload.videodelivery.net/test-upload', 'uid' => 'abc123def456']]);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/lesson_playback':
+        $u = bearer_user() ?? reply(400, ['message' => 'Verified sign-in required']);
+        $l = $state['lessons'][$body['p_lesson_id']] ?? null;
+        if (!$l || !$l['is_published'] || !has_access($u['id'], $l['course_id'])) {
+            reply(400, ['message' => 'Course access required']);
+        }
+        $v = $state['videos'][$l['video_asset_id'] ?? ''] ?? reply(400, ['message' => 'This lesson has no video']);
+        reply(200, ['provider' => $v['provider'], 'provider_asset_id' => $v['uid'], 'protection' => 'signed', 'ready' => $v['ready']]);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/record_video_asset':
+        if ($apikey !== SECRET) {
+            reply(401, ['message' => 'permission denied']);
+        }
+        $vid = 'v-' . $body['p_provider_asset_id'];
+        $state['videos'][$vid] = ['provider' => $body['p_provider'], 'uid' => $body['p_provider_asset_id'], 'ready' => $body['p_ready']];
+        if ($body['p_lesson_id']) {
+            $state['lessons'][$body['p_lesson_id']]['video_asset_id'] = $vid;
+        }
+        reply(200, ['video_asset_id' => $vid]);
+
+    // ---------- Lipila, for the payment tests ----------
+    case str_starts_with($path, '/api/v1/collections/'):
+        if (($_SERVER['HTTP_X_API_KEY'] ?? '') !== 'lipila_test') {
+            reply(401, ['message' => 'Invalid API key']);
+        }
+        if ($method === 'GET' && $path === '/api/v1/collections/check-status') {
+            $c = $state['lipila'][$query['referenceId'] ?? ''] ?? reply(404, ['message' => 'Not found']);
+            reply(200, ['referenceId' => $query['referenceId'], 'identifier' => $c['identifier'], 'amount' => $c['amount'],
+                'currency' => 'ZMW', 'status' => $c['status'], 'type' => 'Collection', 'externalId' => 'EXT-1']);
+        }
+        $request = $path === '/api/v1/collections/card' ? $body['collectionRequest'] : $body;
+        $ref = $request['referenceId'];
+        $state['lipila'][$ref] = ['identifier' => 'LP-' . substr(md5($ref), 0, 10), 'amount' => $request['amount'], 'status' => 'Pending',
+            'kind' => basename($path), 'callback' => $_SERVER['HTTP_CALLBACKURL'] ?? null, 'request' => $body];
+        $out = ['identifier' => $state['lipila'][$ref]['identifier'], 'referenceId' => $ref];
+        if ($path === '/api/v1/collections/card') {
+            $out['cardRedirectionUrl'] = ($state['card_host'] ?? 'https://checkout.lipila.test') . '/pay/' . $ref;
+        }
+        reply(200, $out);
+
+    // ---------- Payment database functions ----------
+    case $method === 'POST' && $path === '/rest/v1/rpc/prepare_course_payment':
+        $u = bearer_user() ?? reply(400, ['message' => 'Verified sign-in required']);
+        $c = $state['courses'][$body['p_course_id']] ?? null;
+        if (!$c || !$c['is_published'] || !$c['enrollment_open'] || $c['price_minor'] === null) {
+            reply(400, ['message' => 'Course is not available to purchase']);
+        }
+        if (has_access($u['id'], $c['id'])) {
+            reply(400, ['message' => 'You already have course access']);
+        }
+        $order = null;
+        foreach ($state['orders'] ?? [] as $o) {
+            if ($o['user_id'] === $u['id'] && $o['course_id'] === $c['id'] && $o['status'] === 'pending') {
+                $order = $o;
+            }
+        }
+        if (!$order) {
+            $order = ['id' => new_id('0de70000'), 'user_id' => $u['id'], 'course_id' => $c['id'], 'amount_minor' => $c['price_minor'],
+                'currency' => 'ZMW', 'status' => 'pending', 'access_days' => $c['access_days'], 'created_at' => date(DATE_ATOM)];
+            $state['orders'][$order['id']] = $order;
+        }
+        if ($order['amount_minor'] !== $body['p_expected_amount']) {
+            reply(400, ['message' => 'The price changed. Refresh checkout before paying']);
+        }
+        foreach ($state['attempts'] ?? [] as $a) {
+            if (($a['order_id'] ?? '') === $order['id'] && $a['status'] === 'pending') {
+                reply(200, $a + ['created' => false]);
+            }
+        }
+        $a = ['id' => new_id('a7700000'), 'user_id' => $u['id'], 'order_id' => $order['id'], 'environment' => $body['p_environment'],
+            'merchant_reference' => sprintf('%08x-0000-4000-8000-%012x', random_int(0, 0xffffffff), random_int(0, 0xffffffffffff)),
+            'provider_identifier' => null, 'payment_method' => $body['p_method'], 'status' => 'pending',
+            'amount_minor' => $order['amount_minor'], 'currency' => 'ZMW', 'redirect_url' => null, 'created_at' => date(DATE_ATOM)];
+        $state['attempts'][$a['id']] = $a;
+        reply(200, $a + ['created' => true]);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/prepare_membership_payment':
+        $u = bearer_user() ?? reply(400, ['message' => 'Verified sign-in required']);
+        $price = $state['prices'][$body['p_price_id']] ?? reply(400, ['message' => 'Plan unavailable']);
+        $sub = null;
+        foreach ($state['subscriptions'] ?? [] as $x) {
+            if ($x['user_id'] === $u['id'] && in_array($x['status'], ['pending', 'active', 'past_due'], true)) {
+                $sub = $x;
+            }
+        }
+        if (!$sub) {
+            $sub = ['id' => new_id('5ab00000'), 'user_id' => $u['id'], 'plan_id' => $price['plan_id'], 'plan_price_id' => $price['id'],
+                'status' => 'pending', 'current_period_start' => null, 'current_period_end' => null, 'grace_ends_at' => null,
+                'cancel_at_period_end' => false, 'created_at' => date(DATE_ATOM)];
+            $state['subscriptions'][$sub['id']] = $sub;
+        }
+        if ($sub['current_period_end'] && strtotime($sub['current_period_end']) > time()) {
+            reply(400, ['message' => 'Your renewal is not due yet']);
+        }
+        $inv = null;
+        foreach ($state['invoices'] ?? [] as $i) {
+            if ($i['subscription_id'] === $sub['id'] && in_array($i['status'], ['open', 'pending', 'failed'], true)) {
+                $inv = $i;
+            }
+        }
+        if (!$inv) {
+            $inv = ['id' => new_id('1e700000'), 'subscription_id' => $sub['id'], 'amount_minor' => $price['price_minor'], 'currency' => 'ZMW',
+                'status' => 'open', 'period_start' => date(DATE_ATOM), 'period_end' => date(DATE_ATOM, strtotime('+1 month')),
+                'due_at' => date(DATE_ATOM), 'paid_at' => null, 'created_at' => date(DATE_ATOM)];
+            $state['invoices'][$inv['id']] = $inv;
+        }
+        if ($inv['amount_minor'] !== $body['p_expected_amount']) {
+            reply(400, ['message' => 'The price changed. Refresh billing before paying']);
+        }
+        $a = ['id' => new_id('a7710000'), 'user_id' => $u['id'], 'invoice_id' => $inv['id'], 'environment' => $body['p_environment'],
+            'merchant_reference' => sprintf('%08x-0000-4000-8000-%012x', random_int(0, 0xffffffff), random_int(0, 0xffffffffffff)),
+            'provider_identifier' => null, 'payment_method' => $body['p_method'], 'status' => 'pending',
+            'amount_minor' => $inv['amount_minor'], 'currency' => 'ZMW', 'redirect_url' => null, 'created_at' => date(DATE_ATOM)];
+        $state['attempts'][$a['id']] = $a;
+        $state['invoices'][$inv['id']]['status'] = 'pending';
+        reply(200, $a + ['created' => true]);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/bind_payment':
+        service_only();
+        $state['attempts'][$body['p_id']]['provider_identifier'] = $body['p_identifier'];
+        $state['attempts'][$body['p_id']]['redirect_url'] = $body['p_redirect'];
+        reply(204);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/payment_attempt':
+        service_only();
+        reply(200, $state['attempts'][$body['p_id']] ?? null);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/find_payment':
+        service_only();
+        foreach ($state['attempts'] ?? [] as $a) {
+            if (in_array($a['merchant_reference'], [$body['p_reference'], $body['p_identifier']], true)
+                || in_array($a['provider_identifier'], [$body['p_reference'], $body['p_identifier']], true)) {
+                reply(200, $a);
+            }
+        }
+        reply(200, null);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/pending_payments':
+        service_only();
+        reply(200, array_values(array_filter($state['attempts'] ?? [], fn ($a) => $a['status'] === 'pending')));
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/refresh_memberships':
+        service_only();
+        $state['memberships_refreshed'] = ($state['memberships_refreshed'] ?? 0) + 1;
+        reply(204);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/settle_payment':
+        service_only();
+        $a = $state['attempts'][$body['p_id']] ?? reply(400, ['message' => 'Unknown payment']);
+        if ($body['p_reference'] !== $a['merchant_reference'] || $body['p_environment'] !== $a['environment']
+            || $body['p_amount'] !== $a['amount_minor'] || $body['p_currency'] !== 'ZMW' || $body['p_type'] !== 'Collection') {
+            reply(400, ['message' => 'Payment evidence mismatch']);
+        }
+        if (isset($state['events'][$body['p_event_id']])) {
+            reply(200, ['status' => $a['status']]);  // a replayed event changes nothing
+        }
+        $state['events'][$body['p_event_id']] = $body['p_status'];
+        if ($a['status'] !== 'pending' || $body['p_status'] === 'Pending') {
+            reply(200, ['status' => $a['status']]);
+        }
+        if ($body['p_status'] === 'Successful') {
+            if (isset($a['order_id'])) {
+                $o = $state['orders'][$a['order_id']];
+                $state['enrollments'][$o['user_id'] . '|' . $o['course_id']] = ['user_id' => $o['user_id'], 'course_id' => $o['course_id'],
+                    'status' => 'active', 'source' => 'payment', 'created_at' => date(DATE_ATOM),
+                    'expires_at' => $o['access_days'] ? date(DATE_ATOM, strtotime('+' . $o['access_days'] . ' days')) : null];
+                $state['orders'][$o['id']]['status'] = 'paid';
+            } else {
+                $inv = $state['invoices'][$a['invoice_id']];
+                $state['invoices'][$inv['id']]['status'] = 'paid';
+                $sid = $inv['subscription_id'];
+                $state['subscriptions'][$sid] = array_merge($state['subscriptions'][$sid], ['status' => 'active',
+                    'current_period_start' => date(DATE_ATOM), 'current_period_end' => date(DATE_ATOM, strtotime('+1 month')),
+                    'grace_ends_at' => date(DATE_ATOM, strtotime('+1 month +3 days'))]);
+            }
+        } elseif (isset($a['invoice_id'])) {
+            $state['invoices'][$a['invoice_id']]['status'] = 'failed';
+        }
+        $state['attempts'][$a['id']]['status'] = $body['p_status'] === 'Successful' ? 'successful' : 'failed';
+        reply(200, ['status' => $state['attempts'][$a['id']]['status']]);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/payment_history':
+        $u = bearer_user() ?? reply(400, ['message' => 'Verified sign-in required']);
+        reply(200, array_values(array_map('public_attempt', array_filter($state['attempts'] ?? [], fn ($a) => $a['user_id'] === $u['id']))));
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/cancel_membership':
+        $u = bearer_user() ?? reply(400, ['message' => 'Verified sign-in required']);
+        if (($state['subscriptions'][$body['p_id']]['user_id'] ?? '') !== $u['id']) {
+            reply(400, ['message' => 'Membership unavailable']);
+        }
+        $state['subscriptions'][$body['p_id']]['cancel_at_period_end'] = $body['p_cancel'];
+        reply(204);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/set_course_access_days':
+        require_admin_rpc();
+        $state['courses'][$body['p_id']]['access_days'] = $body['p_days'];
+        reply(204);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/save_membership_plan':
+        require_admin_rpc();
+        $id = $body['p_id'] ?? new_id('91a00000');
+        $state['plans'][$id] = ['id' => $id, 'slug' => $state['plans'][$id]['slug'] ?? $body['p_slug'], 'name' => $body['p_name'],
+            'description' => $body['p_description'], 'features' => $body['p_features'], 'is_active' => $body['p_active'],
+            'grace_days' => $body['p_grace'], 'sort_order' => 0];
+        $state['plan_courses'] = array_values(array_filter($state['plan_courses'] ?? [], fn ($pc) => !str_starts_with($pc, $id . '|')));
+        foreach ($body['p_courses'] as $courseId) {
+            $state['plan_courses'][] = $id . '|' . $courseId;
+        }
+        if ($body['p_price'] !== null) {
+            foreach ($state['prices'] ?? [] as $pid => $pr) {
+                if ($pr['plan_id'] === $id) {
+                    $state['prices'][$pid]['is_active'] = false;
+                }
+            }
+            $pid = new_id('9a1c0000');
+            $state['prices'][$pid] = ['id' => $pid, 'plan_id' => $id, 'price_minor' => $body['p_price'], 'currency' => 'ZMW',
+                'interval_unit' => $body['p_unit'], 'interval_count' => $body['p_count'], 'is_active' => true, 'created_at' => date(DATE_ATOM)];
+        }
+        reply(200, $id);
+
+    case $method === 'GET' && in_array($path, ['/rest/v1/subscription_plans', '/rest/v1/plan_prices', '/rest/v1/subscription_plan_courses'], true):
+        $admin = caller_is_admin();
+        if ($path === '/rest/v1/subscription_plans') {
+            $rows = array_filter($state['plans'] ?? [], fn ($p) => $admin || $p['is_active']);
+        } elseif ($path === '/rest/v1/plan_prices') {
+            $rows = array_filter($state['prices'] ?? [], fn ($p) => $admin || ($p['is_active'] && ($state['plans'][$p['plan_id']]['is_active'] ?? false)));
+        } else {
+            $rows = [];
+            foreach ($state['plan_courses'] ?? [] as $pc) {
+                [$planId, $courseId] = explode('|', $pc);
+                if ($admin || ($state['plans'][$planId]['is_active'] ?? false)) {
+                    $rows[] = ['plan_id' => $planId, 'course_id' => $courseId];
+                }
+            }
+        }
+        reply(200, filtered($rows, $query));
+
+    case $method === 'GET' && in_array($path, ['/rest/v1/orders', '/rest/v1/subscriptions', '/rest/v1/subscription_invoices'], true):
+        $u = bearer_user();
+        $own = $u ? $u['id'] : '-';
+        $rows = match ($path) {
+            '/rest/v1/orders' => array_filter($state['orders'] ?? [], fn ($o) => $o['user_id'] === $own),
+            '/rest/v1/subscriptions' => array_filter($state['subscriptions'] ?? [], fn ($x) => $x['user_id'] === $own),
+            default => array_filter($state['invoices'] ?? [], fn ($i) => ($state['subscriptions'][$i['subscription_id']]['user_id'] ?? '') === $own),
+        };
+        reply(200, filtered($rows, $query));
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/effective_course_access':
+        $u = bearer_user() ?? reply(400, ['message' => 'Verified sign-in required']);
+        $rows = [];
+        foreach ($state['enrollments'] ?? [] as $e) {
+            if ($e['user_id'] === $u['id'] && $e['status'] === 'active' && ($e['expires_at'] === null || strtotime($e['expires_at']) > time())) {
+                $rows[$e['course_id']] = ['course_id' => $e['course_id'], 'access_source' => $e['source'] === 'payment' ? 'purchase' : 'grant',
+                    'expires_at' => $e['expires_at'], 'plan_id' => null];
+            }
+        }
+        foreach ($state['plan_courses'] ?? [] as $pc) {
+            [$planId, $courseId] = explode('|', $pc);
+            $sub = membership_for($u['id'], $courseId);
+            if ($sub && !isset($rows[$courseId])) {
+                $rows[$courseId] = ['course_id' => $courseId, 'access_source' => 'subscription', 'expires_at' => $sub['current_period_end'], 'plan_id' => $planId];
+            }
+        }
+        reply(200, array_values($rows));
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/self_enroll':
+        $u = bearer_user() ?? reply(400, ['message' => 'Verified sign-in required']);
+        $c = $state['courses'][$body['p_course_id']] ?? null;
+        if (!$c || !$c['is_published'] || !$c['enrollment_open']) {
+            reply(400, ['message' => 'Course is not open for enrolment']);
+        }
+        if ($c['price_minor'] !== null) {
+            reply(400, ['message' => 'This course requires payment']);
+        }
+        $state['enrollments'][$u['id'] . '|' . $c['id']] ??= ['user_id' => $u['id'], 'course_id' => $c['id'],
+            'status' => 'active', 'source' => 'grant', 'expires_at' => null, 'created_at' => date(DATE_ATOM)];
+        reply(200, ['created' => true]);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/grant_enrollment':
+        require_admin_rpc();
+        $key = $body['p_user_id'] . '|' . $body['p_course_id'];
+        $state['enrollments'][$key] = array_merge($state['enrollments'][$key] ?? ['source' => 'grant', 'created_at' => date(DATE_ATOM)],
+            ['user_id' => $body['p_user_id'], 'course_id' => $body['p_course_id'], 'status' => 'active', 'expires_at' => $body['p_expires_at']]);
+        reply(200, ['user_id' => $body['p_user_id']]);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/revoke_enrollment':
+        require_admin_rpc();
+        $key = $body['p_user_id'] . '|' . $body['p_course_id'];
+        if (($state['enrollments'][$key]['status'] ?? '') !== 'active') {
+            reply(400, ['message' => 'This student has no active enrolment in that course']);
+        }
+        $state['enrollments'][$key]['status'] = 'revoked';
+        reply(200, ['status' => 'revoked']);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/find_students':
+        require_admin_rpc();
+        $q = strtolower(trim($body['p_query'] ?? ''));
+        $found = [];
+        foreach ($state['profiles'] as $p) {
+            $email = strtolower($state['users'][$p['id']]['email']);
+            if ($email === $q || strtolower($p['student_number']) === $q || str_contains(strtolower($p['full_name']), $q)) {
+                $found[] = $p + ['email' => $email, 'created_at' => '2026-11-16T00:00:00Z', 'enrollments' => array_values(array_filter(
+                    $state['enrollments'] ?? [], fn ($e) => $e['user_id'] === $p['id']))];
+            }
+        }
+        reply(200, $found);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/save_lesson_progress':
+        $u = bearer_user() ?? reply(400, ['message' => 'Verified sign-in required']);
+        $l = $state['lessons'][$body['p_lesson_id']] ?? null;
+        if (!$l || !$l['is_published'] || !has_access($u['id'], $l['course_id'])) {
+            reply(400, ['message' => 'Course access required']);
+        }
+        $key = $u['id'] . '|' . $l['id'];
+        $state['progress'][$key] = array_merge($state['progress'][$key] ?? ['user_id' => $u['id'], 'lesson_id' => $l['id'],
+            'completed_at' => null], ['checklist_done' => $body['p_checklist_done']]);
+        reply(200, ['practice_done' => !in_array(false, $body['p_checklist_done'], true)]);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/complete_lesson':
+        $u = bearer_user() ?? reply(400, ['message' => 'Verified sign-in required']);
+        $l = $state['lessons'][$body['p_lesson_id']] ?? null;
+        if (!$l || !$l['is_published'] || !has_access($u['id'], $l['course_id'])) {
+            reply(400, ['message' => 'Course access required']);
+        }
+        $key = $u['id'] . '|' . $l['id'];
+        $state['progress'][$key] = array_merge($state['progress'][$key] ?? ['user_id' => $u['id'], 'lesson_id' => $l['id'],
+            'checklist_done' => []], ['completed_at' => $state['progress'][$key]['completed_at'] ?? date(DATE_ATOM)]);
+        $required = array_filter($state['lessons'], fn ($x) => $x['course_id'] === $l['course_id'] && $x['is_required'] && $x['is_published']);
+        $left = array_filter($required, fn ($x) => empty($state['progress'][$u['id'] . '|' . $x['id']]['completed_at']));
+        $certificate = null;
+        if ($required && !$left) {
+            $ckey = $u['id'] . '|' . $l['course_id'];
+            $state['certificates'][$ckey] ??= ['id' => sprintf('ce000000-0000-4000-8000-%012x', random_int(0, 0xffffffffffff)),
+                'user_id' => $u['id'], 'course_id' => $l['course_id'], 'student_name' => $state['profiles'][$u['id']]['full_name'],
+                'student_number' => $state['profiles'][$u['id']]['student_number'],
+                'course_title' => $state['courses'][$l['course_id']]['title'], 'issued_at' => date(DATE_ATOM)];
+            $certificate = $state['certificates'][$ckey]['id'];
+        }
+        reply(200, ['completed' => true, 'certificate_id' => $certificate]);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/submit_course_review':
+        $u = bearer_user() ?? reply(400, ['message' => 'Verified sign-in required']);
+        if (!has_access($u['id'], $body['p_course_id'])) {
+            reply(400, ['message' => 'Course access required']);
+        }
+        $id = sprintf('7e000000-0000-4000-8000-%012x', crc32($u['id'] . $body['p_course_id']));
+        $state['reviews'][$id] = ['id' => $id, 'course_id' => $body['p_course_id'], 'student_id' => $u['id'],
+            'rating' => $body['p_rating'], 'comment' => trim($body['p_comment']), 'status' => 'pending',
+            'reviewer_name' => explode(' ', $state['profiles'][$u['id']]['full_name'])[0], 'created_at' => date(DATE_ATOM)];
+        reply(200, ['id' => $id, 'status' => 'pending']);
 
     case $method === 'POST' && $path === '/rest/v1/rpc/sample_lesson':
         foreach ($state['courses'] as $c) {

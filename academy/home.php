@@ -120,7 +120,9 @@ $countWords = [1 => 'One course', 2 => 'Two courses', 3 => 'Three courses', 4 =>
 <?php if ($firstSample): ?>
                     <a class="btn btn--primary" href="<?= h(sample_url($firstSample)) ?>">Try a free lesson</a>
 <?php endif; ?>
+                    <a class="studio-text-link" href="/academy/pricing.php">Pricing and membership <span aria-hidden="true">&rarr;</span></a>
                     <a class="studio-text-link" href="<?= h(enquiry_link('Ostento Academy course enquiry')) ?>">Ask about courses <span aria-hidden="true">&rarr;</span></a>
+                    <a class="studio-text-link" href="/academy/dashboard.php">Student sign in <span aria-hidden="true">&rarr;</span></a>
                 </div>
             </div>
         </section>
