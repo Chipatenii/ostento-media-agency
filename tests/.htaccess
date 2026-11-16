@@ -1,0 +1,3 @@
+# Local test code only. Never upload this folder; if it is uploaded by
+# mistake, nothing in it is served.
+Require all denied

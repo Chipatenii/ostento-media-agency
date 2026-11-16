@@ -328,13 +328,30 @@
 
         function openBanner() { banner.classList.add("is-open"); }
         function closeBanner() { banner.classList.remove("is-open"); }
+        var modalOpener = null;
+        var releaseModal = null;
         function openModal() {
+            if (modal.classList.contains("is-open")) { return; }
             var c = read();
             if (analyticsToggle) { analyticsToggle.checked = !!(c && c.analytics); }
             if (marketingToggle) { marketingToggle.checked = !!(c && c.marketing); }
+            modalOpener = document.activeElement;
             modal.classList.add("is-open");
+            lockScroll();
+            releaseModal = trapFocus(modal);
+            // First control the visitor can change, so the keyboard starts inside.
+            var first = analyticsToggle || modal.querySelector(FOCUSABLE);
+            if (first) { first.focus(); }
         }
-        function closeModal() { modal.classList.remove("is-open"); }
+        function closeModal() {
+            if (!modal.classList.contains("is-open")) { return; }
+            modal.classList.remove("is-open");
+            if (releaseModal) { releaseModal(); releaseModal = null; }
+            unlockScroll();
+            // Back to whatever opened it, unless that was the banner, now closed.
+            if (modalOpener && modalOpener.getClientRects().length) { modalOpener.focus(); }
+            modalOpener = null;
+        }
 
         try { localStorage.removeItem("ostento_cookie_consent_v1"); } catch (e) {} // superseded by v2
         var existing = read();
@@ -606,6 +623,22 @@
         });
     })();
 
+    /* ---------- Show and hide a block ----------
+       A button with data-toggle-reveal="<label while open>" and aria-controls
+       pointing at a hidden element, as on the Academy lesson Recall tab. */
+    document.querySelectorAll("[data-toggle-reveal]").forEach(function (button) {
+        var target = document.getElementById(button.getAttribute("aria-controls"));
+        if (!target) { return; }
+        var closedLabel = button.textContent.trim();
+        var openLabel = button.getAttribute("data-toggle-reveal") || closedLabel;
+        button.addEventListener("click", function () {
+            var open = target.hidden;
+            target.hidden = !open;
+            button.setAttribute("aria-expanded", open ? "true" : "false");
+            button.textContent = open ? openLabel : closedLabel;
+        });
+    });
+
     /* ---------- Proof: continuous client logo loop ---------- */
     (function clientSlider() {
         var track = document.getElementById("client-track");
@@ -781,8 +814,10 @@
             var message = lines.join("\n");
             var channel = e.submitter && e.submitter.value === "whatsapp" ? "whatsapp" : "email";
             if (status) {
-                status.textContent = "Your draft is ready. Review it and press Send in " +
-                    (channel === "whatsapp" ? "WhatsApp." : "your email app.");
+                status.textContent = channel === "whatsapp"
+                    ? "Opening WhatsApp with your message. Review it and press Send there."
+                    : "Opening your email app with your message. Review it and press Send there. " +
+                      "If nothing opens, use the WhatsApp button or email growth@ostentomedia-agency.com.";
             }
             // meta-pixel.js records this as a Lead when Marketing consent is on.
             document.dispatchEvent(new CustomEvent("ostento:lead", {

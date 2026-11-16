@@ -20,7 +20,7 @@ import re
 
 # The live address of the site, with a trailing slash. Change this one line
 # when a custom domain goes live, then re-run the script.
-SITE_URL = "https://www.ostentomedia-agency.com/"
+SITE_URL = "https://ostentomedia-agency.com/"
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -32,7 +32,8 @@ PAGES = [
     ("portfolio.html",                       "0.8", "monthly"),
     ("clients.html",                         "0.7", "monthly"),
     ("process.html",                         "0.6", "yearly"),
-    ("academy.html",                         "0.6", "monthly"),
+    # The Academy pages are built by PHP from the database, with their own
+    # canonical tags and their own sitemap at academy/sitemap.xml.
     ("terms.html",                           "0.2", "yearly"),
     ("privacy.html",                         "0.2", "yearly"),
     ("refund-policy-and-payment-terms.html", "0.2", "yearly"),
@@ -100,7 +101,8 @@ def write_robots():
     txt = ("User-agent: *\n"
            "Allow: /\n"
            "\n"
-           "Sitemap: %ssitemap.xml\n" % SITE_URL)
+           "Sitemap: %ssitemap.xml\n"
+           "Sitemap: %sacademy/sitemap.xml\n" % (SITE_URL, SITE_URL))
     open(os.path.join(ROOT, "robots.txt"), "w", encoding="utf-8").write(txt)
 
 

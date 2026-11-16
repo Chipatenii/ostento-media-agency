@@ -1,0 +1,13 @@
+# Course covers uploaded in the admin console. Only images are ever served
+# from here: no scripts run and nothing else can be downloaded, even if a
+# file with another extension somehow got in.
+Options -Indexes -ExecCGI
+<FilesMatch ".">
+    Require all denied
+</FilesMatch>
+<FilesMatch "\.(webp|jpe?g|png)$">
+    Require all granted
+</FilesMatch>
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+</IfModule>

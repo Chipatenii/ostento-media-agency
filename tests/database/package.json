@@ -1,0 +1,8 @@
+{
+  "name": "ostento-academy-database-tests",
+  "private": true,
+  "type": "module",
+  "description": "Runs the Academy database rules in a throwaway in-memory Postgres. Local only.",
+  "scripts": { "test": "node --test" },
+  "devDependencies": { "@electric-sql/pglite": "0.5.8" }
+}
