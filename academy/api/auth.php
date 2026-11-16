@@ -16,8 +16,10 @@ const ADDRESS_LIMITS = ['verify' => 20, 'login' => 30, 'signup' => 10, 'recover'
 const EMAIL_LIMITS = ['verify' => 5, 'login' => 10, 'signup' => 3, 'recover' => 3, 'resend' => 3];
 const ACTIONS = ['signup', 'login', 'verify', 'recover', 'reset', 'resend', 'logout', 'refresh', 'accept'];
 
+const SIGN_UP_ACTIONS = ['signup', 'resend'];
+
 guard_json_request('POST');
-if (!supabase_configured() || setting('ACCOUNTS_ENABLED') !== 'true') {
+if (!supabase_configured() || (setting('ACCOUNTS_ENABLED') !== 'true' && setting('SIGN_IN_ENABLED') !== 'true')) {
     json_response(['error' => 'Student registration opens soon. You can explore the free lessons now.'], 503);
 }
 if (!has_service_key()) {
@@ -29,6 +31,9 @@ try {
     $action = $body['action'] ?? '';
     if (!in_array($action, ACTIONS, true)) {
         throw new InputError('Please try again.');
+    }
+    if (in_array($action, SIGN_UP_ACTIONS, true) && !accounts_enabled()) {
+        json_response(['error' => 'Student registration opens soon. You can explore the free lessons now.'], 503);
     }
 
     // Per address first, so one attacker cannot spend every student's budget,

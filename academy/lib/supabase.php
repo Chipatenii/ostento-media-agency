@@ -10,9 +10,11 @@ declare(strict_types=1);
 
 final class SupabaseError extends RuntimeException
 {
+    /** @param string $detail The database's own message. Shown to administrators only. */
     public function __construct(
         public readonly int $status,
-        string $message = "We couldn't complete that request. Please try again."
+        string $message = "We couldn't complete that request. Please try again.",
+        public readonly string $detail = ''
     ) {
         parent::__construct($message);
     }
@@ -102,7 +104,7 @@ function db(string $path, array $options = []): mixed
     );
     if ($status < 200 || $status >= 300) {
         error_log('Database request failed ' . $status . ' ' . strtok($path, '?'));
-        throw new SupabaseError($status);
+        throw new SupabaseError($status, detail: is_array($data) ? (string) ($data['message'] ?? '') : '');
     }
     return $data;
 }

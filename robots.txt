@@ -2,3 +2,4 @@ User-agent: *
 Allow: /
 
 Sitemap: https://ostentomedia-agency.com/sitemap.xml
+Sitemap: https://ostentomedia-agency.com/academy/sitemap.xml

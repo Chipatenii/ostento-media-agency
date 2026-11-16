@@ -11,10 +11,11 @@ private_page_headers();
 renew_session();
 $student = current_student();
 $next = safe_next($_GET['next'] ?? null);
-$enabled = accounts_enabled();
+$enabled = sign_in_enabled();
+$signupOpen = accounts_enabled();
 $firstName = $student ? explode(' ', trim((string) $student['profile']['full_name']))[0] : '';
 
-academy_page_start($student ? 'Your account' : 'Sign in');
+academy_page_start(['title' => ($student ? 'Your account' : 'Sign in') . ' | Ostento Academy']);
 ?>
     <main id="main" class="standalone-main">
         <section class="section academy-page">
@@ -61,15 +62,21 @@ academy_page_start($student ? 'Your account' : 'Sign in');
                 </div>
 <?php else: ?>
                 <div class="panel account-panel" data-auth data-next="<?= h($next) ?>" data-mode="login">
+<?php if ($signupOpen): ?>
                     <div class="account-switch" data-show="login signup">
                         <button class="proof-tab" type="button" data-set-mode="login" aria-pressed="true">Sign in</button>
                         <button class="proof-tab" type="button" data-set-mode="signup" aria-pressed="false">Create account</button>
                     </div>
+<?php else: ?>
+                    <h2 class="account-heading" data-show="login">Sign in</h2>
+<?php endif; ?>
                     <h2 class="account-heading" data-show="recover">Reset your password</h2>
                     <h2 class="account-heading" data-show="verify recovery-verify">Check your email</h2>
                     <h2 class="account-heading" data-show="reset">Choose a new password</h2>
 <?php if (!$enabled): ?>
                     <p class="form-message">Student accounts open soon. You can explore the courses and free sample lessons today.</p>
+<?php elseif (!$signupOpen): ?>
+                    <p class="form-message" data-show="login">Student registration opens soon. Existing accounts can sign in.</p>
 <?php endif; ?>
                     <noscript><p class="form-message">Signing in needs JavaScript. Turn it on in your browser and reload this page.</p></noscript>
                     <form class="account-form" data-auth-form novalidate>

@@ -12,6 +12,7 @@ require __DIR__ . '/supabase.php';
 require __DIR__ . '/session.php';
 require __DIR__ . '/validate.php';
 require __DIR__ . '/layout.php';
+require __DIR__ . '/catalogue.php';
 
 function academy_config(): array
 {
@@ -40,6 +41,14 @@ function setting(string $name): string
 function accounts_enabled(): bool
 {
     return setting('ACCOUNTS_ENABLED') === 'true' && supabase_configured() && has_service_key();
+}
+
+/* SIGN_IN_ENABLED lets existing accounts (the administrators) sign in while
+   student registration is still closed. New accounts need ACCOUNTS_ENABLED. */
+function sign_in_enabled(): bool
+{
+    return accounts_enabled()
+        || (setting('SIGN_IN_ENABLED') === 'true' && supabase_configured() && has_service_key());
 }
 
 /* No fallback on purpose. A wrong origin breaks every form submission and

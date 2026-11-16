@@ -26,5 +26,11 @@ return [
     'SUPABASE_SECRET_KEY' => '',
 
     // Leave false until email delivery is set up and tested in Supabase.
+    // true lets anyone create a student account.
     'ACCOUNTS_ENABLED' => false,
+
+    // true lets existing accounts sign in while ACCOUNTS_ENABLED is false, so
+    // administrators can use the admin console before students are let in.
+    // Nobody can create an account through it.
+    'SIGN_IN_ENABLED' => false,
 ];

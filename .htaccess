@@ -6,8 +6,17 @@ ErrorDocument 404 /404.html
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
+
     # One address only: send www.ostentomedia-agency.com to the bare domain,
     # which is the address used in every canonical tag and in sitemap.xml.
+    # First, so it applies to every page, including the Academy's.
     RewriteCond %{HTTP_HOST} ^www\.ostentomedia-agency\.com$ [NC]
     RewriteRule ^ https://ostentomedia-agency.com%{REQUEST_URI} [R=301,L]
+
+    # Ostento Academy pages are built from the database by PHP, at the same
+    # addresses the static pages had, so a new course gets its pages at once.
+    RewriteRule ^academy\.html$ academy/home.php [L]
+    RewriteRule ^academy/sitemap\.xml$ academy/sitemap.php [L]
+    RewriteRule ^academy/([a-z0-9]+(?:-[a-z0-9]+)*)-sample\.html$ academy/sample.php?course=$1 [L,QSA]
+    RewriteRule ^academy/([a-z0-9]+(?:-[a-z0-9]+)*)\.html$ academy/course.php?course=$1 [L,QSA]
 </IfModule>

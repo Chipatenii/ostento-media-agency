@@ -32,13 +32,8 @@ PAGES = [
     ("portfolio.html",                       "0.8", "monthly"),
     ("clients.html",                         "0.7", "monthly"),
     ("process.html",                         "0.6", "yearly"),
-    ("academy.html",                         "0.6", "monthly"),
-    ("academy/graphic-design.html",          "0.6", "monthly"),
-    ("academy/web-design-development.html",  "0.6", "monthly"),
-    ("academy/digital-marketing.html",       "0.6", "monthly"),
-    ("academy/graphic-design-sample.html",   "0.5", "monthly"),
-    ("academy/web-design-development-sample.html", "0.5", "monthly"),
-    ("academy/digital-marketing-sample.html", "0.5", "monthly"),
+    # The Academy pages are built by PHP from the database, with their own
+    # canonical tags and their own sitemap at academy/sitemap.xml.
     ("terms.html",                           "0.2", "yearly"),
     ("privacy.html",                         "0.2", "yearly"),
     ("refund-policy-and-payment-terms.html", "0.2", "yearly"),
@@ -106,7 +101,8 @@ def write_robots():
     txt = ("User-agent: *\n"
            "Allow: /\n"
            "\n"
-           "Sitemap: %ssitemap.xml\n" % SITE_URL)
+           "Sitemap: %ssitemap.xml\n"
+           "Sitemap: %sacademy/sitemap.xml\n" % (SITE_URL, SITE_URL))
     open(os.path.join(ROOT, "robots.txt"), "w", encoding="utf-8").write(txt)
 
 

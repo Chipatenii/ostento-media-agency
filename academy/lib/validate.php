@@ -70,7 +70,9 @@ function safe_next(mixed $value): string
         || preg_match('/[\\\\\r\n]/', $value)) {
         return DEFAULT_NEXT;
     }
-    return in_array(strtok($value, '?#'), NEXT_PAGES, true) ? $value : DEFAULT_NEXT;
+    $path = strtok($value, '?#');
+    return in_array($path, NEXT_PAGES, true) || preg_match('#^/academy/admin/([a-z-]+\.php)?$#', $path)
+        ? $value : DEFAULT_NEXT;
 }
 
 /* Forms may only be submitted from this site. */

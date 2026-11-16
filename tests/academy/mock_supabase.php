@@ -16,7 +16,76 @@ const CODE = '123456';
 $stateFile = getenv('MOCK_STATE') ?: sys_get_temp_dir() . '/ostento-mock-supabase.json';
 
 $state = is_file($stateFile) ? json_decode((string) file_get_contents($stateFile), true) : null;
-$state = is_array($state) ? $state : ['users' => [], 'tokens' => [], 'refresh' => [], 'profiles' => [], 'limits' => [], 'log' => []];
+$state = is_array($state) ? $state : ['users' => [], 'tokens' => [], 'refresh' => [], 'profiles' => [], 'limits' => [], 'log' => [],
+    'courses' => seed_courses(), 'lessons' => seed_lessons(), 'reviews' => []];
+
+function seed_courses(): array
+{
+    $courses = [];
+    foreach ([['graphic-design', 'Graphic Design', 'DESIGN'], ['web-design-development', 'Web Design & Development', 'BUILD'],
+                 ['digital-marketing', 'Digital Marketing', 'GROW']] as $i => [$slug, $title, $category]) {
+        $id = 'c01e0000-0000-4000-8000-00000000000' . ($i + 1);
+        $courses[$id] = ['id' => $id, 'slug' => $slug, 'title' => $title, 'category' => $category, 'level' => 'Foundation',
+            'summary' => "Summary of $title.", 'description' => "Description of $title. It has two sentences.",
+            'cover' => '/images/' . ($slug === 'web-design-development' ? 'web-development' : $slug) . '.webp',
+            'outcomes' => ['Outcome one'], 'requirements' => ['A phone'], 'syllabus' => ['Part one', 'Part two'],
+            'price_minor' => null, 'currency' => 'ZMW', 'access_days' => null, 'enrollment_open' => false,
+            'is_published' => true, 'sort_order' => $i];
+    }
+    return $courses;
+}
+
+function seed_lessons(): array
+{
+    $lessons = [];
+    foreach (seed_courses() as $course) {
+        $id = '40000000-0000-4000-8000-' . substr($course['id'], -12);
+        $lessons[$id] = ['id' => $id, 'course_id' => $course['id'], 'title' => 'Sample of ' . $course['title'],
+            'module_title' => 'A taste of the course', 'position' => 1,
+            'body' => "First paragraph.\n\nSecond paragraph with <b>markup</b>.", 'outcome' => 'Do one thing.',
+            'practice' => ['Step one'], 'checklist' => ['Check one'], 'recall_question' => 'Why?', 'recall_answer' => 'Because.',
+            'tools' => 'Paper.', 'video_asset_id' => null, 'is_required' => false, 'is_published' => true, 'is_sample' => true];
+    }
+    return $lessons;
+}
+
+function caller_is_admin(): bool
+{
+    global $state;
+    $u = bearer_user();
+    return $u && ($state['profiles'][$u['id']]['role'] ?? '') === 'admin';
+}
+
+/* PostgREST answers a raised exception with 400 and the message. */
+function require_admin_rpc(): void
+{
+    if (!caller_is_admin()) {
+        reply(400, ['code' => 'P0001', 'message' => 'Administrator access required']);
+    }
+}
+
+function filtered(array $rows, array $query): array
+{
+    foreach ($query as $column => $condition) {
+        if (in_array($column, ['select', 'order', 'limit'], true) || !is_string($condition) || !str_starts_with($condition, 'eq.')) {
+            continue;
+        }
+        $value = substr($condition, 3);
+        $rows = array_filter($rows, fn ($row) => var_export($row[$column] ?? null, true) === var_export(
+            $value === 'true' ? true : ($value === 'false' ? false : $value), true) || (string) ($row[$column] ?? '') === $value);
+    }
+    $rows = array_values($rows);
+    if (isset($query['order'])) {
+        $key = explode('.', explode(',', $query['order'])[0])[0];
+        usort($rows, fn ($a, $b) => $a[$key] <=> $b[$key]);
+    }
+    return $rows;
+}
+
+function new_id(string $prefix): string
+{
+    return $prefix . sprintf('-0000-4000-8000-%012x', random_int(0, 0xffffffffffff));
+}
 
 function reply(int $status, mixed $body = null): never
 {
@@ -160,6 +229,98 @@ switch (true) {
         $bucket = $body['p_bucket'];
         $state['limits'][$bucket] = ($state['limits'][$bucket] ?? 0) + 1;
         reply(200, $state['limits'][$bucket] <= $body['p_limit']);
+
+    case $method === 'GET' && $path === '/rest/v1/courses':
+        // Row level security: visitors and students see published courses only.
+        $rows = caller_is_admin() ? $state['courses'] : array_filter($state['courses'], fn ($c) => $c['is_published']);
+        reply(200, filtered($rows, $query));
+
+    case $method === 'GET' && $path === '/rest/v1/lessons':
+        // Without an enrolment only an administrator sees lessons directly.
+        reply(200, caller_is_admin() ? filtered($state['lessons'], $query) : []);
+
+    case $method === 'GET' && $path === '/rest/v1/course_reviews':
+        $rows = caller_is_admin() ? $state['reviews'] : array_filter($state['reviews'], fn ($r) => $r['status'] === 'approved');
+        reply(200, filtered($rows, $query));
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/sample_lesson':
+        foreach ($state['courses'] as $c) {
+            if ($c['slug'] === ($body['p_course_slug'] ?? '') && $c['is_published']) {
+                foreach ($state['lessons'] as $l) {
+                    if ($l['course_id'] === $c['id'] && $l['is_sample'] && $l['is_published']) {
+                        unset($l['video_asset_id'], $l['is_required'], $l['is_published']);
+                        reply(200, $l);
+                    }
+                }
+            }
+        }
+        reply(200, null);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/save_course':
+        require_admin_rpc();
+        foreach ($state['courses'] as $c) {
+            if ($c['slug'] === $body['p_slug'] && $c['id'] !== $body['p_id']) {
+                reply(400, ['code' => 'P0001', 'message' => 'Another course already uses that web address']);
+            }
+        }
+        if (!preg_match('#^(/images/|uploads/covers/)[a-z0-9_-]+\.(webp|jpg|jpeg|png)$#', (string) $body['p_cover'])) {
+            reply(400, ['code' => 'P0001', 'message' => 'Upload a cover image']);
+        }
+        $id = $body['p_id'] ?? new_id('c0ffee00');
+        $existing = $state['courses'][$id] ?? ['id' => $id, 'is_published' => false, 'enrollment_open' => false,
+            'price_minor' => null, 'currency' => 'ZMW', 'access_days' => null];
+        $state['courses'][$id] = array_merge($existing, ['slug' => $body['p_slug'], 'title' => $body['p_title'],
+            'category' => $body['p_category'], 'level' => $body['p_level'] ?: 'Foundation', 'summary' => $body['p_summary'],
+            'description' => $body['p_description'], 'cover' => $body['p_cover'], 'outcomes' => $body['p_outcomes'],
+            'requirements' => $body['p_requirements'], 'syllabus' => $body['p_syllabus'], 'sort_order' => $body['p_sort_order']]);
+        reply(200, ['id' => $id]);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/upsert_course':
+        require_admin_rpc();
+        if ($body['p_enrollment_open'] && !$body['p_is_published']) {
+            reply(400, ['code' => '23514', 'message' => 'new row for relation "courses" violates check constraint "courses_check"']);
+        }
+        $state['courses'][$body['p_id']] = array_merge($state['courses'][$body['p_id']], ['title' => $body['p_title'],
+            'summary' => $body['p_summary'], 'price_minor' => $body['p_price_minor'],
+            'is_published' => $body['p_is_published'], 'enrollment_open' => $body['p_enrollment_open']]);
+        reply(200, ['id' => $body['p_id']]);
+
+    case $method === 'POST' && in_array($path, ['/rest/v1/rpc/create_lesson', '/rest/v1/rpc/update_lesson'], true):
+        require_admin_rpc();
+        $id = $body['p_lesson_id'] ?? new_id('4e550000');
+        $courseId = $body['p_course_id'] ?? $state['lessons'][$id]['course_id'];
+        foreach ($state['lessons'] as $l) {
+            if ($l['course_id'] === $courseId && $l['position'] === $body['p_position'] && $l['id'] !== $id) {
+                reply(400, ['code' => 'P0001', 'message' => 'Another lesson in this course already has that position']);
+            }
+        }
+        $state['lessons'][$id] = array_merge($state['lessons'][$id] ?? ['id' => $id, 'course_id' => $courseId,
+            'video_asset_id' => null, 'is_required' => true, 'is_published' => false, 'is_sample' => false], [
+            'title' => $body['p_title'], 'module_title' => $body['p_module_title'], 'position' => $body['p_position'],
+            'body' => $body['p_body'], 'outcome' => $body['p_outcome'], 'practice' => $body['p_practice'],
+            'checklist' => $body['p_checklist'], 'recall_question' => $body['p_recall_question'],
+            'recall_answer' => $body['p_recall_answer'], 'tools' => $body['p_tools']]
+            + (array_key_exists('p_is_required', $body) ? ['is_required' => $body['p_is_required']] : []));
+        reply(200, ['id' => $id]);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/publish_lesson':
+        require_admin_rpc();
+        $state['lessons'][$body['p_lesson_id']]['is_published'] = $body['p_is_published'];
+        reply(200, ['id' => $body['p_lesson_id']]);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/set_sample_lesson':
+        require_admin_rpc();
+        foreach ($state['lessons'] as $id => $l) {
+            if ($l['course_id'] === $body['p_course_id']) {
+                $state['lessons'][$id]['is_sample'] = $id === $body['p_lesson_id'];
+            }
+        }
+        reply(200, ['course_id' => $body['p_course_id']]);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/moderate_course_review':
+        require_admin_rpc();
+        $state['reviews'][$body['p_review_id']]['status'] = $body['p_status'];
+        reply(200, ['id' => $body['p_review_id']]);
 
     case $path === '/rest/v1/profiles':
         // Row level security: only the caller's own profile is visible.
