@@ -20,7 +20,7 @@ import re
 
 # The live address of the site, with a trailing slash. Change this one line
 # when a custom domain goes live, then re-run the script.
-SITE_URL = "https://www.ostentomedia-agency.com/"
+SITE_URL = "https://ostentomedia-agency.com/"
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -33,6 +33,12 @@ PAGES = [
     ("clients.html",                         "0.7", "monthly"),
     ("process.html",                         "0.6", "yearly"),
     ("academy.html",                         "0.6", "monthly"),
+    ("academy/graphic-design.html",          "0.6", "monthly"),
+    ("academy/web-design-development.html",  "0.6", "monthly"),
+    ("academy/digital-marketing.html",       "0.6", "monthly"),
+    ("academy/graphic-design-sample.html",   "0.5", "monthly"),
+    ("academy/web-design-development-sample.html", "0.5", "monthly"),
+    ("academy/digital-marketing-sample.html", "0.5", "monthly"),
     ("terms.html",                           "0.2", "yearly"),
     ("privacy.html",                         "0.2", "yearly"),
     ("refund-policy-and-payment-terms.html", "0.2", "yearly"),

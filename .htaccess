@@ -1,0 +1,13 @@
+# Ostento Media Agency - server rules (Apache).
+# See SEO.md section 4 before changing the address.
+
+# Show the site's own page for missing addresses.
+ErrorDocument 404 /404.html
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    # One address only: send www.ostentomedia-agency.com to the bare domain,
+    # which is the address used in every canonical tag and in sitemap.xml.
+    RewriteCond %{HTTP_HOST} ^www\.ostentomedia-agency\.com$ [NC]
+    RewriteRule ^ https://ostentomedia-agency.com%{REQUEST_URI} [R=301,L]
+</IfModule>
