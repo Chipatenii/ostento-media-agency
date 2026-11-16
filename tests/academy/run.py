@@ -153,6 +153,7 @@ def main():
         run_admin()
         run_learning()
         run_video()
+        run_payments()
     finally:
         site.terminate()
         mock.terminate()
@@ -481,6 +482,7 @@ def open_course(a, slug, price=""):
 
 
 def run_learning():
+    set_mock("limits", {})  # many sign-ins by now; the throttle itself is tested above
     print("Enrolment")
     a = admin_browser()
     course_id = open_course(a, "graphic-design")
@@ -593,6 +595,7 @@ def b64url_json(part):
 
 
 def run_video():
+    set_mock("limits", {})  # many sign-ins by now; the throttle itself is tested above
     import hashlib
     import hmac
     print("Lesson video")
@@ -668,6 +671,156 @@ def run_video():
     check("an account without access gets no token", status == 403, status)
     status, _, _ = Browser().request("POST", "/academy/api/playback.php", {"lesson_id": lesson["id"]})
     check("a visitor gets no token", status == 401, status)
+    write_config()
+
+
+LIPILA_KEY = bytes(range(32))
+
+
+def pay_config(**override):
+    import base64
+    config = {"PAYMENTS_ENABLED": "true", "LIPILA_ENVIRONMENT": "sandbox", "LIPILA_API_KEY": "lipila_test",
+              "LIPILA_WEBHOOK_SECRETS": base64.b64encode(LIPILA_KEY).decode(), "LIPILA_CHECKOUT_HOSTS": "checkout.lipila.test",
+              "COMMERCE_PRODUCTION_SUPABASE_URL": "https://production.supabase.co",
+              "LIPILA_SANDBOX_SUPABASE_URL": "http://127.0.0.1:%d" % MOCK, "LIPILA_SANDBOX_SITE_URL": ORIGIN,
+              "LIPILA_API_BASE": "http://127.0.0.1:%d/api/v1" % MOCK}
+    config.update(override)
+    write_config(extra=config)
+
+
+def lipila_webhook(event, event_id, when=None, key=LIPILA_KEY):
+    import base64
+    import hashlib
+    import hmac
+    raw = json.dumps(event)
+    ts = str(int(when if when is not None else time.time()))
+    sig = base64.b64encode(hmac.new(key, ("%s.%s.%s" % (event_id, ts, raw)).encode(), hashlib.sha256).digest()).decode()
+    req = urllib.request.Request(ORIGIN + "/academy/api/payments-webhook.php", data=raw.encode(), method="POST", headers={
+        "Content-Type": "application/json", "Webhook-Id": event_id, "Webhook-Timestamp": ts, "Webhook-Signature": "v1," + sig})
+    try:
+        return urllib.request.urlopen(req, timeout=20).status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def run_cron():
+    cmd = [PHP] + (["-c", PHP_INI] if PHP_INI else []) + ["academy/lib/cron-payments.php"]
+    env = dict(os.environ, OSTENTO_ACADEMY_CONFIG=CONFIG)
+    return subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True).stdout
+
+
+def run_payments():
+    set_mock("limits", {})  # many sign-ins by now; the throttle itself is tested above
+    print("Payments: the charging lock")
+    s = Browser()
+    s.api("login", email="learner@example.com", password="another long test passphrase")
+    course = next(c for c in mock_state()["courses"].values() if c["slug"] == "web-design-development")
+    checkout = "/academy/checkout.php?course=web-design-development"
+    start = {"action": "start", "kind": "course", "id": course["id"], "method": "mobile_money",
+             "amountMinor": 95000, "phone": "260971234567"}
+    status, text, _ = s.get(checkout)
+    check("checkout says payments are not open while they are off", "Payments are not open yet" in text and "ZMW 950.00" in text)
+    status, _, _ = s.request("POST", "/academy/api/payments.php", start)
+    check("no payment can start while payments are off", status == 503, status)
+    pay_config(COMMERCE_PRODUCTION_SUPABASE_URL="http://127.0.0.1:%d" % MOCK)
+    status, _, _ = s.request("POST", "/academy/api/payments.php", start)
+    check("the sandbox must not share the production database", status == 503, status)
+    pay_config(LIPILA_ENVIRONMENT="production")
+    status, _, _ = s.request("POST", "/academy/api/payments.php", start)
+    check("real charging stays locked", status == 503, status)
+    pay_config(LIPILA_SANDBOX_SITE_URL="https://elsewhere.example")
+    status, _, _ = s.request("POST", "/academy/api/payments.php", start)
+    check("the sandbox must be this exact site", status == 503, status)
+
+    print("Payments: a course")
+    pay_config()
+    status, text, _ = s.get(checkout)
+    check("checkout offers the payment form", 'data-payment-form' in text and 'data-amount="95000"' in text and "Payments are not open" not in text)
+    status, body, _ = s.request("POST", "/academy/api/payments.php", dict(start, phone="0971234567"))
+    check("a phone number without 260 is refused", status == 400 and "260" in body, body)
+    status, body, _ = s.request("POST", "/academy/api/payments.php", dict(start, amountMinor=100))
+    check("a changed price is refused", status == 409 and "price changed" in body, body)
+    status, body, _ = s.request("POST", "/academy/api/payments.php", start)
+    first = json.loads(body) if body.startswith("{") else {}
+    check("a mobile money payment starts", status == 200 and first.get("status") == "pending" and first.get("id"), body)
+    attempt = mock_state()["attempts"][first["id"]]
+    collection = mock_state()["lipila"][attempt["merchant_reference"]]
+    check("Lipila is asked for the right amount, number and callback",
+          collection["request"]["amount"] == 950 and collection["request"]["accountNumber"] == "260971234567"
+          and collection["callback"] == ORIGIN + "/academy/api/payments-webhook.php", collection)
+    status, body, _ = s.request("POST", "/academy/api/payments.php", start)
+    check("starting again reuses the same payment", json.loads(body).get("id") == first["id"], body)
+    status, body, _ = s.request("POST", "/academy/api/payments.php", {"action": "status", "id": first["id"]})
+    check("an unconfirmed payment stays pending", json.loads(body).get("status") == "pending", body)
+    status, text, _ = s.get("/academy/learn.php?course=web-design-development")
+    check("no access before payment is confirmed", "Enrol to start learning" in text)
+    other = Browser()
+    other.api("login", email="admin@example.com", password="an administrator passphrase")
+    status, _, _ = Browser().request("POST", "/academy/api/payments.php", {"action": "status", "id": first["id"]})
+    check("a visitor cannot check a payment", status == 401, status)
+
+    event = {"referenceId": attempt["merchant_reference"], "identifier": collection["identifier"], "status": "Successful"}
+    check("a webhook with a bad signature is refused", lipila_webhook(event, "evt-1", key=bytes(32)) == 401)
+    check("an old webhook is refused", lipila_webhook(event, "evt-1", when=time.time() - 3600) == 401)
+    check("a signed webhook is accepted", lipila_webhook(event, "evt-1") == 200)
+    check("the webhook's own claim of success settles nothing", mock_state()["attempts"][first["id"]]["status"] == "pending")
+    state = mock_state()
+    state["lipila"][attempt["merchant_reference"]]["status"] = "Successful"
+    save_state(state)
+    check("once Lipila confirms, the next webhook settles", lipila_webhook(event, "evt-2") == 200
+          and mock_state()["attempts"][first["id"]]["status"] == "successful")
+    status, text, _ = s.get("/academy/learn.php?course=web-design-development")
+    check("the paid course opens", "Enrol to start learning" not in text and status == 200)
+    events = len(mock_state()["events"])
+    lipila_webhook(event, "evt-2")
+    check("a replayed webhook changes nothing", len(mock_state()["events"]) == events)
+    status, text, _ = s.get("/academy/billing.php")
+    check("billing lists the paid course", "Web Design &amp; Development" in text and "ZMW 950.00" in text and ">Paid<" in text)
+    status, body, _ = s.request("POST", "/academy/api/payments.php", start)
+    check("paying twice for the same course is refused", status == 409 and "already have access" in body, body)
+
+    print("Payments: a membership")
+    a = admin_browser()
+    dm = next(c for c in mock_state()["courses"].values() if c["slug"] == "digital-marketing")
+    status, text, _ = a.get("/academy/admin/memberships.php")
+    status, _, hdrs = a.form("/academy/admin/memberships.php", {"csrf": csrf(text), "slug": "plus", "name": "Plus",
+        "description": "Every marketing lesson.", "features": "New lessons each month", "is_active": "1", "grace_days": "3",
+        "courses[]": dm["id"], "price": "350", "interval_unit": "month", "interval_count": "1"})
+    check("an admin adds a membership plan", "saved=1" in (hdrs.get("Location") or ""), status)
+    price = next(p for p in mock_state()["prices"].values() if p["is_active"])
+    check("the plan is priced in ngwee", price["price_minor"] == 35000)
+    status, text, _ = Browser().get("/academy/pricing.php")
+    check("the pricing page lists the plan and its course", "Plus" in text and "ZMW 350.00 / month" in text
+          and "Digital Marketing" in text and "billing.php?plan=" + price["id"] in text)
+    status, text, _ = s.get("/academy/billing.php?plan=" + price["id"])
+    check("billing offers to join the plan", "Join Plus" in text and 'data-kind="membership"' in text)
+
+    set_mock("card_host", "https://evil.example")
+    card = {"action": "start", "kind": "membership", "id": price["id"], "method": "card", "amountMinor": 35000,
+            "phone": "260971234567", "city": "Lusaka", "address": "Plot 1", "zip": "10101"}
+    status, body, _ = s.request("POST", "/academy/api/payments.php", dict(card, address=""))
+    check("card payments need a billing address", status == 400, status)
+    status, body, _ = s.request("POST", "/academy/api/payments.php", card)
+    data = json.loads(body) if body.startswith("{") else {}
+    check("a checkout page on an unapproved host is never followed", status == 202 and "redirectUrl" not in data, body)
+    set_mock("card_host", "https://checkout.lipila.test")
+    membership = mock_state()["attempts"][data["id"]]
+    state = mock_state()
+    state["lipila"][membership["merchant_reference"]]["status"] = "Successful"
+    save_state(state)
+    output = run_cron()
+    check("the scheduled job settles payments a webhook missed", "reconciled 1" in output and
+          mock_state()["attempts"][data["id"]]["status"] == "successful", output)
+    check("the scheduled job also moves memberships on", mock_state().get("memberships_refreshed", 0) >= 1)
+    status, text, _ = s.get("/academy/dashboard.php")
+    check("the membership opens its course", "Digital Marketing" in text and "Included in your membership" in text)
+    sub = next(iter(mock_state()["subscriptions"].values()))
+    status, _, _ = s.request("POST", "/academy/api/payments.php", {"action": "cancel", "id": sub["id"], "cancel": True})
+    check("a member can cancel at the end of the period", mock_state()["subscriptions"][sub["id"]]["cancel_at_period_end"] is True)
+    status, text, _ = s.get("/academy/billing.php")
+    check("billing then offers to keep the membership", "Keep my membership" in text)
+    status, _, _ = Browser().get("/academy/lib/cron-payments.php")
+    check("the scheduled job cannot be run from the web", status == 403, status)
     write_config()
 
 

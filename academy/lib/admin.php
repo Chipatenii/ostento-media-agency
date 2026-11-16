@@ -179,7 +179,7 @@ function admin_page_start(string $title, string $current): void
 {
     academy_page_start(['title' => $title . ' | Academy admin']);
     $links = ['courses' => ['/academy/admin/', 'Courses'], 'students' => ['/academy/admin/students.php', 'Students'],
-        'reviews' => ['/academy/admin/reviews.php', 'Reviews']];
+        'memberships' => ['/academy/admin/memberships.php', 'Memberships'], 'reviews' => ['/academy/admin/reviews.php', 'Reviews']];
     ?>
     <main id="main" class="standalone-main admin-main">
         <section class="section academy-page">

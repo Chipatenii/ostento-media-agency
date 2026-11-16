@@ -11,7 +11,7 @@ $saved = isset($_GET['saved']) ? 'Saved. Changes appear on the Academy pages str
 
 $blank = ['id' => null, 'slug' => '', 'title' => '', 'category' => '', 'level' => 'Foundation', 'summary' => '',
     'description' => '', 'cover' => '', 'outcomes' => [], 'requirements' => [], 'syllabus' => [], 'sort_order' => 0,
-    'is_published' => false, 'enrollment_open' => false, 'price_minor' => null, 'currency' => 'ZMW'];
+    'is_published' => false, 'enrollment_open' => false, 'price_minor' => null, 'currency' => 'ZMW', 'access_days' => null];
 $course = $blank;
 if ($id) {
     try {
@@ -33,10 +33,14 @@ if (admin_posted($admin)) {
         'outcomes' => post_lines('outcomes'), 'requirements' => post_lines('requirements'), 'syllabus' => post_lines('syllabus'),
         'sort_order' => (int) post_text('sort_order'), 'is_published' => post_flag('is_published'),
         'enrollment_open' => post_flag('enrollment_open'),
+        'access_days' => post_text('access_days') === '' ? null : (int) post_text('access_days'),
     ]);
     $uploaded = null;
     try {
         $course['price_minor'] = price_to_minor(post_text('price'));
+        if ($course['access_days'] !== null && ($course['access_days'] < 1 || $course['access_days'] > 3650)) {
+            throw new InputError('The access period must be between 1 and 3650 days, or empty for access that does not expire.');
+        }
         $uploaded = store_cover_upload('cover_file', $course['slug']);
         $previousCover = $course['cover'];
         if ($uploaded) {
@@ -58,6 +62,7 @@ if (admin_posted($admin)) {
             'p_price_minor' => $course['price_minor'], 'p_is_published' => $course['is_published'],
             'p_enrollment_open' => $course['enrollment_open'],
         ], $admin);
+        rpc('set_course_access_days', ['p_id' => $id, 'p_days' => $course['access_days']], $admin);
         clear_catalogue_cache();
         redirect_to('course.php?id=' . rawurlencode($id) . '&saved=1');
     } catch (InputError | SupabaseError $e) {
@@ -150,6 +155,13 @@ admin_page_start($isNew ? 'Add a course' : $course['title'], 'courses');
                                 <label for="price">Price in kwacha (ZMW)</label>
                                 <input id="price" name="price" inputmode="decimal" value="<?= h(minor_to_price($course['price_minor'] === null ? null : (int) $course['price_minor'])) ?>" placeholder="Leave blank for free">
                             </div>
+                            <div class="field">
+                                <label for="access_days">Access period in days</label>
+                                <input id="access_days" name="access_days" type="number" min="1" max="3650" value="<?= $course['access_days'] === null ? '' : (int) $course['access_days'] ?>" placeholder="Leave blank: access does not expire" aria-describedby="access-note">
+                                <span class="form-note" id="access-note">How long a student keeps the course after enrolling or paying.</span>
+                            </div>
+                        </div>
+                        <div class="form-grid">
                             <div class="field">
                                 <label for="sort_order">Order on the Academy page</label>
                                 <input id="sort_order" name="sort_order" type="number" min="0" max="999" value="<?= (int) $course['sort_order'] ?>">
