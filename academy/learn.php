@@ -118,7 +118,7 @@ academy_page_start(['title' => $lesson['title'] . ' | ' . $course['title'] . ' |
                         <p class="work-card__tag"><?= h($lesson['module_title']) ?> &middot; Lesson <?= $index + 1 ?> of <?= count($lessons) ?></p>
                         <h1 class="academy-title"><?= h($lesson['title']) ?></h1>
                         <p class="lede"><?= h($lesson['outcome']) ?></p>
-<?php if (!empty($lesson['video_asset_id']) && function_exists('render_lesson_video')): ?>
+<?php if (!empty($lesson['video_asset_id'])): ?>
 <?php render_lesson_video($lesson); ?>
 <?php endif; ?>
 <?php

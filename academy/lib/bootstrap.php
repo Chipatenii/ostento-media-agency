@@ -14,6 +14,7 @@ require __DIR__ . '/validate.php';
 require __DIR__ . '/layout.php';
 require __DIR__ . '/catalogue.php';
 require __DIR__ . '/learning.php';
+require __DIR__ . '/video.php';
 
 function academy_config(): array
 {

@@ -160,7 +160,8 @@ $apikey = $_SERVER['HTTP_APIKEY'] ?? '';
 $state['log'][] = ['method' => $method, 'path' => $path, 'query' => $query, 'apikey' => $apikey,
     'auth' => isset($_SERVER['HTTP_AUTHORIZATION'])];
 
-if (!in_array($apikey, [PUBLISHABLE, SECRET], true)) {
+// Cloudflare Stream requests (/client/v4/) carry their own token instead.
+if (!str_starts_with($path, '/client/v4/') && !in_array($apikey, [PUBLISHABLE, SECRET], true)) {
     reply(401, ['message' => 'Invalid API key']);
 }
 
@@ -261,6 +262,34 @@ switch (true) {
         $rows = $u ? array_filter($state[$table] ?? [], fn ($r) => $r['user_id'] === $u['id']) : [];
         unset($query['revoked_at']);
         reply(200, filtered($rows, $query));
+
+    case $method === 'POST' && preg_match('#^/client/v4/accounts/([^/]+)/stream/direct_upload$#', $path, $m) === 1:
+        // Cloudflare Stream, for the video tests.
+        if (($_SERVER['HTTP_AUTHORIZATION'] ?? '') !== 'Bearer cf_test_token' || $m[1] !== 'cf_account') {
+            reply(403, ['success' => false, 'errors' => [['message' => 'Authentication error']]]);
+        }
+        $state['stream_uploads'][] = $body;
+        reply(200, ['success' => true, 'result' => ['uploadURL' => 'https://upload.videodelivery.net/test-upload', 'uid' => 'abc123def456']]);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/lesson_playback':
+        $u = bearer_user() ?? reply(400, ['message' => 'Verified sign-in required']);
+        $l = $state['lessons'][$body['p_lesson_id']] ?? null;
+        if (!$l || !$l['is_published'] || !has_access($u['id'], $l['course_id'])) {
+            reply(400, ['message' => 'Course access required']);
+        }
+        $v = $state['videos'][$l['video_asset_id'] ?? ''] ?? reply(400, ['message' => 'This lesson has no video']);
+        reply(200, ['provider' => $v['provider'], 'provider_asset_id' => $v['uid'], 'protection' => 'signed', 'ready' => $v['ready']]);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/record_video_asset':
+        if ($apikey !== SECRET) {
+            reply(401, ['message' => 'permission denied']);
+        }
+        $vid = 'v-' . $body['p_provider_asset_id'];
+        $state['videos'][$vid] = ['provider' => $body['p_provider'], 'uid' => $body['p_provider_asset_id'], 'ready' => $body['p_ready']];
+        if ($body['p_lesson_id']) {
+            $state['lessons'][$body['p_lesson_id']]['video_asset_id'] = $vid;
+        }
+        reply(200, ['video_asset_id' => $vid]);
 
     case $method === 'POST' && $path === '/rest/v1/rpc/effective_course_access':
         $u = bearer_user() ?? reply(400, ['message' => 'Verified sign-in required']);

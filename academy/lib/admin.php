@@ -194,14 +194,15 @@ function admin_page_start(string $title, string $current): void
     <?php
 }
 
-function admin_page_end(): void
+/** @param string[] $scripts as for academy_page_end() */
+function admin_page_end(array $scripts = []): void
 {
     ?>
             </div>
         </section>
     </main>
     <?php
-    academy_page_end();
+    academy_page_end($scripts);
 }
 
 function admin_notice(?string $saved, ?string $error): void

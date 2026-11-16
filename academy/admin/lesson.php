@@ -149,5 +149,31 @@ admin_page_start($isNew ? 'Add a lesson' : $lesson['title'], 'courses');
                         <button class="btn btn--primary btn--lg" type="submit"><?= $isNew ? 'Add the lesson' : 'Save changes' ?></button>
                     </div>
                 </form>
+<?php if (!$isNew): ?>
+                <section class="admin-form admin-video" aria-labelledby="video-title">
+                    <fieldset>
+                        <legend id="video-title">Lesson video</legend>
+<?php if (!video_configured()): ?>
+                        <p class="muted">Video hosting is not set up yet. Add the Cloudflare Stream settings to the settings file to upload videos.</p>
+<?php else: ?>
+                        <p class="muted"><?= !empty($lesson['video_asset_id'])
+                            ? 'This lesson has a video. Uploading another replaces it once Cloudflare has prepared it.'
+                            : 'Upload a video and it appears in the lesson once Cloudflare has prepared it, usually within a few minutes.' ?>
+                            Students enrolled in the course can watch it; it cannot be downloaded.</p>
+                        <form data-video-upload data-lesson="<?= h($lesson['id']) ?>" data-csrf="<?= h(form_token($admin)) ?>">
+                            <div class="field">
+                                <label for="video-file">Video file</label>
+                                <input id="video-file" type="file" accept="video/*" required aria-describedby="video-note">
+                                <span class="form-note" id="video-note">MP4 or MOV, under 200 MB. Keep this page open until the upload finishes.</span>
+                            </div>
+                            <progress class="admin-video__progress" max="100" value="0" hidden></progress>
+                            <p class="form-message" role="status" aria-live="polite" data-video-status hidden></p>
+                            <button class="btn btn--secondary" type="submit" data-needs-js>Upload the video</button>
+                            <noscript><p class="form-note">Uploading needs JavaScript.</p></noscript>
+                        </form>
+<?php endif; ?>
+                    </fieldset>
+                </section>
+<?php endif; ?>
 <?php
-admin_page_end();
+admin_page_end(['assets/js/academy-admin.js']);

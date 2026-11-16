@@ -48,9 +48,9 @@ def check(name, condition, detail=""):
         failures.append(name)
 
 
-def write_config(enabled=True, secret=SECRET, sign_in=False):
+def write_config(enabled=True, secret=SECRET, sign_in=False, extra=None):
     with open(CONFIG, "w", encoding="utf-8") as f:
-        f.write("<?php return %s;" % json.dumps({
+        f.write("<?php return %s;" % json.dumps(dict({
             "SITE_URL": ORIGIN,
             "SUPABASE_URL": "http://127.0.0.1:%d" % MOCK,
             "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test",
@@ -58,7 +58,7 @@ def write_config(enabled=True, secret=SECRET, sign_in=False):
             "ACCOUNTS_ENABLED": "true" if enabled else "false",
             "SIGN_IN_ENABLED": "true" if sign_in else "false",
             "CACHE_DIR": os.path.join(TMP, "cache").replace("\\", "/"),
-        }).replace("{", "[").replace("}", "]").replace('":', '" =>'))
+        }, **(extra or {}))).replace("{", "[").replace("}", "]").replace('":', '" =>'))
 
 
 def mock_state():
@@ -152,6 +152,7 @@ def main():
         run_public()
         run_admin()
         run_learning()
+        run_video()
     finally:
         site.terminate()
         mock.terminate()
@@ -460,127 +461,216 @@ def run_admin():
         os.remove(stored)  # the test cover
 
 
-def admin_browser():
-    """Sign in the administrator made in run_admin()."""
-    a = Browser()
-    a.api("login", email="admin@example.com", password="an administrator passphrase")
-    return a
-
-
-def open_course(a, slug, price=""):
-    course = next(c for c in mock_state()["courses"].values() if c["slug"] == slug)
-    status, text, _ = a.get("/academy/admin/course.php?id=" + course["id"])
-    fields = {"csrf": csrf(text), "title": course["title"], "slug": slug, "category": course["category"],
-              "level": course["level"], "summary": course["summary"], "description": course["description"],
-              "outcomes": "\n".join(course["outcomes"]), "syllabus": "\n".join(course["syllabus"]),
-              "requirements": "\n".join(course["requirements"]), "price": price, "sort_order": str(course["sort_order"]),
-              "is_published": "1", "enrollment_open": "1"}
-    a.form("/academy/admin/course.php?id=" + course["id"], fields)
-    return course["id"]
-
-
-def run_learning():
-    print("Enrolment")
-    a = admin_browser()
-    course_id = open_course(a, "graphic-design")
-    # One required lesson besides the optional sample.
-    status, text, _ = a.get("/academy/admin/lesson.php?course=" + course_id)
-    a.form("/academy/admin/lesson.php?course=" + course_id, {
-        "csrf": csrf(text), "title": "Hierarchy in practice", "module_title": "Foundations", "position": "2",
-        "body": "Make one thing loud.\n\nMake the rest quiet.", "outcome": "Rank three messages.",
-        "practice": "Rank them", "checklist": "One is loudest\nThe rest support it", "recall_question": "What leads?",
-        "recall_answer": "The main message.", "tools": "Paper", "is_required": "1"})
-    required = next(l for l in mock_state()["lessons"].values() if l["course_id"] == course_id and l["title"] == "Hierarchy in practice")
-    status, text, _ = a.get("/academy/admin/lessons.php?course=" + course_id)
-    a.form("/academy/admin/lessons.php?course=" + course_id, {"csrf": csrf(text), "action": "publish", "lesson_id": required["id"], "value": "1"})
-
-    visitor = Browser()
-    status, text, _ = visitor.get("/academy/graphic-design.html")
-    check("an open course offers enrolment", "Enrol at no cost" in text and "/academy/enroll.php?course=graphic-design" in text)
-    status, _, hdrs = visitor.get("/academy/enroll.php?course=graphic-design")
-    check("enrolling while signed out goes to sign in and back",
-          status == 303 and "next=%2Facademy%2Fenroll.php%3Fcourse%3Dgraphic-design" in (hdrs.get("Location") or ""), hdrs.get("Location"))
-
-    s = Browser()
-    s.api("login", email="learner@example.com", password="another long test passphrase")
-    status, text, _ = s.get("/academy/learn.php?course=graphic-design")
-    check("lessons stay closed before enrolment", status == 200 and "Enrol to start learning" in text)
-    status, text, _ = s.get("/academy/dashboard.php")
-    check("the dashboard starts empty", "Your next chapter is waiting" in text and "OA-1000" in text)
-    status, text, _ = s.get("/academy/enroll.php?course=graphic-design")
-    check("the enrolment page asks to confirm", "Enrol at no cost" in text)
-    status, _, _ = s.form("/academy/enroll.php?course=graphic-design", {"csrf": "0" * 64})
-    check("enrolment without the form token is refused", status == 403, status)
-    status, _, hdrs = s.form("/academy/enroll.php?course=graphic-design", {"csrf": csrf(text)})
-    check("enrolment opens the course", status == 303 and "learn.php?course=graphic-design" in (hdrs.get("Location") or ""), status)
-    status, _, hdrs = s.get("/academy/enroll.php?course=graphic-design")
-    check("enrolling twice just opens the course", status == 303 and "learn.php" in (hdrs.get("Location") or ""))
-
-    print("Lessons and progress")
-    lesson_url = "/academy/learn.php?course=graphic-design&lesson=" + required["id"]
-    status, text, _ = s.get("/academy/learn.php?course=graphic-design")
-    check("the first lesson opens", status == 200 and "Lesson 1 of 2" in text and "Sample of Graphic Design" in text, status)
-    status, text, _ = s.get(lesson_url)
-    check("the required lesson shows its checklist", "One is loudest" in text and "Mark lesson complete" in text)
-    token = csrf(text)
-    status, body, _ = s.request("POST", "/academy/api/progress.php", {"lesson_id": required["id"], "checklist_done": [True, False]})
-    check("a half-finished checklist is saved", status == 200 and mock_state()["progress"], body)
-    status, text, _ = s.get(lesson_url)
-    check("the saved tick is shown again", text.count(" checked") >= 1)
-    status, text, _ = s.form(lesson_url, {"csrf": token, "check[0]": "1"})
-    check("a lesson cannot be completed with an unticked item", "Tick every item" in text)
-    status, _, hdrs = s.form(lesson_url, {"csrf": token, "check[0]": "1", "check[1]": "1"})
-    location = hdrs.get("Location") or ""
-    check("completing the last required lesson issues a certificate", status == 303 and "certificate=" in location, location)
-    status, text, _ = s.get(location)
-    check("the lesson then shows as complete", "Lesson complete" in text and "View your certificate" in text)
-
-    status, text, _ = s.get("/academy/dashboard.php")
-    check("the dashboard shows the progress", "1 of 1 required lessons complete" in text and 'aria-valuenow="100"' in text)
-    status, text, _ = s.get("/academy/certificates.php")
-    cert = list(mock_state()["certificates"].values())[0]
-    check("the certificate is listed", "Graphic Design" in text and cert["id"] in text)
-    status, text, _ = s.get("/academy/certificate.php?id=" + cert["id"])
-    check("the certificate shows the student's name", status == 200 and "Test Learner Two" in text and "Print or save as PDF" in text)
-    status, _, _ = a.get("/academy/certificate.php?id=" + cert["id"])
-    check("another account cannot open someone's certificate", status == 404, status)
-
-    print("Student reviews")
-    status, text, _ = s.get("/academy/dashboard.php")
-    status, text2, _ = s.form("/academy/review.php", {"csrf": csrf(text), "course_id": course_id, "rating": "5", "comment": "Too short"})
-    check("a too-short review is refused", "at least 20 characters" in text2)
-    status, _, hdrs = s.form("/academy/review.php", {"csrf": csrf(text), "course_id": course_id, "rating": "5",
-                                                     "comment": "The checklists made every lesson practical."})
-    check("a review is sent for approval", status == 303 and "notice=review" in (hdrs.get("Location") or ""))
-    status, text, _ = a.get("/academy/admin/reviews.php")
-    check("the admin sees it waiting", "The checklists made every lesson practical." in text)
-
-    print("Giving and removing access")
-    status, text, _ = a.get("/academy/admin/students.php?q=learner@example.com")
-    check("an admin finds a student by email", "Test Learner Two" in text and "OA-1000" in text)
-    dm = next(c for c in mock_state()["courses"].values() if c["slug"] == "digital-marketing")
-    learner = next(u["id"] for u in mock_state()["users"].values() if u["email"] == "learner@example.com")
-    status, _, hdrs = a.form("/academy/admin/students.php", {"csrf": csrf(text), "action": "grant", "q": "learner@example.com",
-                                                             "user_id": learner, "course_id": dm["id"], "expires_at": "2030-01-31"})
-    check("access is given", "saved=granted" in (hdrs.get("Location") or ""))
-    status, text, _ = s.get("/academy/dashboard.php")
-    check("the student sees the given course", "Digital Marketing" in text and "Access until 31 January 2030" in text)
-    status, text, _ = a.get("/academy/admin/students.php?q=learner@example.com")
-    a.form("/academy/admin/students.php", {"csrf": csrf(text), "action": "revoke", "q": "learner@example.com",
-                                           "user_id": learner, "course_id": dm["id"]})
-    status, text, _ = s.get("/academy/learn.php?course=digital-marketing")
-    check("removed access closes the lessons", "Enrol to start learning" in text)
-    status, _, _ = s.get("/academy/admin/students.php?q=learner")
-    check("students cannot use the Students page", status == 403, status)
-
-    print("Paid courses")
-    open_course(a, "web-design-development", price="950")
-    status, text, _ = visitor.get("/academy/web-design-development.html")
-    check("a paid course says enrolment needs payment", "Enrol in this course" in text and "pay securely" in text)
-    status, _, hdrs = s.get("/academy/enroll.php?course=web-design-development")
-    check("enrolling in a paid course goes to checkout", status == 303 and "checkout.php?course=web-design-development" in (hdrs.get("Location") or ""))
-
-
+def admin_browser():
+    """Sign in the administrator made in run_admin()."""
+    a = Browser()
+    a.api("login", email="admin@example.com", password="an administrator passphrase")
+    return a
+
+
+def open_course(a, slug, price=""):
+    course = next(c for c in mock_state()["courses"].values() if c["slug"] == slug)
+    status, text, _ = a.get("/academy/admin/course.php?id=" + course["id"])
+    fields = {"csrf": csrf(text), "title": course["title"], "slug": slug, "category": course["category"],
+              "level": course["level"], "summary": course["summary"], "description": course["description"],
+              "outcomes": "\n".join(course["outcomes"]), "syllabus": "\n".join(course["syllabus"]),
+              "requirements": "\n".join(course["requirements"]), "price": price, "sort_order": str(course["sort_order"]),
+              "is_published": "1", "enrollment_open": "1"}
+    a.form("/academy/admin/course.php?id=" + course["id"], fields)
+    return course["id"]
+
+
+def run_learning():
+    print("Enrolment")
+    a = admin_browser()
+    course_id = open_course(a, "graphic-design")
+    # One required lesson besides the optional sample.
+    status, text, _ = a.get("/academy/admin/lesson.php?course=" + course_id)
+    a.form("/academy/admin/lesson.php?course=" + course_id, {
+        "csrf": csrf(text), "title": "Hierarchy in practice", "module_title": "Foundations", "position": "2",
+        "body": "Make one thing loud.\n\nMake the rest quiet.", "outcome": "Rank three messages.",
+        "practice": "Rank them", "checklist": "One is loudest\nThe rest support it", "recall_question": "What leads?",
+        "recall_answer": "The main message.", "tools": "Paper", "is_required": "1"})
+    required = next(l for l in mock_state()["lessons"].values() if l["course_id"] == course_id and l["title"] == "Hierarchy in practice")
+    status, text, _ = a.get("/academy/admin/lessons.php?course=" + course_id)
+    a.form("/academy/admin/lessons.php?course=" + course_id, {"csrf": csrf(text), "action": "publish", "lesson_id": required["id"], "value": "1"})
+
+    visitor = Browser()
+    status, text, _ = visitor.get("/academy/graphic-design.html")
+    check("an open course offers enrolment", "Enrol at no cost" in text and "/academy/enroll.php?course=graphic-design" in text)
+    status, _, hdrs = visitor.get("/academy/enroll.php?course=graphic-design")
+    check("enrolling while signed out goes to sign in and back",
+          status == 303 and "next=%2Facademy%2Fenroll.php%3Fcourse%3Dgraphic-design" in (hdrs.get("Location") or ""), hdrs.get("Location"))
+
+    s = Browser()
+    s.api("login", email="learner@example.com", password="another long test passphrase")
+    status, text, _ = s.get("/academy/learn.php?course=graphic-design")
+    check("lessons stay closed before enrolment", status == 200 and "Enrol to start learning" in text)
+    status, text, _ = s.get("/academy/dashboard.php")
+    check("the dashboard starts empty", "Your next chapter is waiting" in text and "OA-1000" in text)
+    status, text, _ = s.get("/academy/enroll.php?course=graphic-design")
+    check("the enrolment page asks to confirm", "Enrol at no cost" in text)
+    status, _, _ = s.form("/academy/enroll.php?course=graphic-design", {"csrf": "0" * 64})
+    check("enrolment without the form token is refused", status == 403, status)
+    status, _, hdrs = s.form("/academy/enroll.php?course=graphic-design", {"csrf": csrf(text)})
+    check("enrolment opens the course", status == 303 and "learn.php?course=graphic-design" in (hdrs.get("Location") or ""), status)
+    status, _, hdrs = s.get("/academy/enroll.php?course=graphic-design")
+    check("enrolling twice just opens the course", status == 303 and "learn.php" in (hdrs.get("Location") or ""))
+
+    print("Lessons and progress")
+    lesson_url = "/academy/learn.php?course=graphic-design&lesson=" + required["id"]
+    status, text, _ = s.get("/academy/learn.php?course=graphic-design")
+    check("the first lesson opens", status == 200 and "Lesson 1 of 2" in text and "Sample of Graphic Design" in text, status)
+    status, text, _ = s.get(lesson_url)
+    check("the required lesson shows its checklist", "One is loudest" in text and "Mark lesson complete" in text)
+    token = csrf(text)
+    status, body, _ = s.request("POST", "/academy/api/progress.php", {"lesson_id": required["id"], "checklist_done": [True, False]})
+    check("a half-finished checklist is saved", status == 200 and mock_state()["progress"], body)
+    status, text, _ = s.get(lesson_url)
+    check("the saved tick is shown again", text.count(" checked") >= 1)
+    status, text, _ = s.form(lesson_url, {"csrf": token, "check[0]": "1"})
+    check("a lesson cannot be completed with an unticked item", "Tick every item" in text)
+    status, _, hdrs = s.form(lesson_url, {"csrf": token, "check[0]": "1", "check[1]": "1"})
+    location = hdrs.get("Location") or ""
+    check("completing the last required lesson issues a certificate", status == 303 and "certificate=" in location, location)
+    status, text, _ = s.get(location)
+    check("the lesson then shows as complete", "Lesson complete" in text and "View your certificate" in text)
+
+    status, text, _ = s.get("/academy/dashboard.php")
+    check("the dashboard shows the progress", "1 of 1 required lessons complete" in text and 'aria-valuenow="100"' in text)
+    status, text, _ = s.get("/academy/certificates.php")
+    cert = list(mock_state()["certificates"].values())[0]
+    check("the certificate is listed", "Graphic Design" in text and cert["id"] in text)
+    status, text, _ = s.get("/academy/certificate.php?id=" + cert["id"])
+    check("the certificate shows the student's name", status == 200 and "Test Learner Two" in text and "Print or save as PDF" in text)
+    status, _, _ = a.get("/academy/certificate.php?id=" + cert["id"])
+    check("another account cannot open someone's certificate", status == 404, status)
+
+    print("Student reviews")
+    status, text, _ = s.get("/academy/dashboard.php")
+    status, text2, _ = s.form("/academy/review.php", {"csrf": csrf(text), "course_id": course_id, "rating": "5", "comment": "Too short"})
+    check("a too-short review is refused", "at least 20 characters" in text2)
+    status, _, hdrs = s.form("/academy/review.php", {"csrf": csrf(text), "course_id": course_id, "rating": "5",
+                                                     "comment": "The checklists made every lesson practical."})
+    check("a review is sent for approval", status == 303 and "notice=review" in (hdrs.get("Location") or ""))
+    status, text, _ = a.get("/academy/admin/reviews.php")
+    check("the admin sees it waiting", "The checklists made every lesson practical." in text)
+
+    print("Giving and removing access")
+    status, text, _ = a.get("/academy/admin/students.php?q=learner@example.com")
+    check("an admin finds a student by email", "Test Learner Two" in text and "OA-1000" in text)
+    dm = next(c for c in mock_state()["courses"].values() if c["slug"] == "digital-marketing")
+    learner = next(u["id"] for u in mock_state()["users"].values() if u["email"] == "learner@example.com")
+    status, _, hdrs = a.form("/academy/admin/students.php", {"csrf": csrf(text), "action": "grant", "q": "learner@example.com",
+                                                             "user_id": learner, "course_id": dm["id"], "expires_at": "2030-01-31"})
+    check("access is given", "saved=granted" in (hdrs.get("Location") or ""))
+    status, text, _ = s.get("/academy/dashboard.php")
+    check("the student sees the given course", "Digital Marketing" in text and "Access until 31 January 2030" in text)
+    status, text, _ = a.get("/academy/admin/students.php?q=learner@example.com")
+    a.form("/academy/admin/students.php", {"csrf": csrf(text), "action": "revoke", "q": "learner@example.com",
+                                           "user_id": learner, "course_id": dm["id"]})
+    status, text, _ = s.get("/academy/learn.php?course=digital-marketing")
+    check("removed access closes the lessons", "Enrol to start learning" in text)
+    status, _, _ = s.get("/academy/admin/students.php?q=learner")
+    check("students cannot use the Students page", status == 403, status)
+
+    print("Paid courses")
+    open_course(a, "web-design-development", price="950")
+    status, text, _ = visitor.get("/academy/web-design-development.html")
+    check("a paid course says enrolment needs payment", "Enrol in this course" in text and "pay securely" in text)
+    status, _, hdrs = s.get("/academy/enroll.php?course=web-design-development")
+    check("enrolling in a paid course goes to checkout", status == 303 and "checkout.php?course=web-design-development" in (hdrs.get("Location") or ""))
+
+
+def php_eval(code):
+    cmd = [PHP] + (["-c", PHP_INI] if PHP_INI else []) + ["-r", code]
+    return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+
+
+def b64url_json(part):
+    import base64
+    return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+
+
+def run_video():
+    import hashlib
+    import hmac
+    print("Lesson video")
+    # Windows PHP needs its OpenSSL config to make keys; it ships one in extras/ssl.
+    keys = json.loads(php_eval(
+        '$c = []; foreach ([getenv("OPENSSL_CONF"), dirname(PHP_BINARY) . "/extras/ssl/openssl.cnf"] as $f)'
+        ' { if ($f && is_file($f)) { $c = ["config" => $f]; break; } }'
+        '$k = openssl_pkey_new(["private_key_bits" => 2048, "private_key_type" => OPENSSL_KEYTYPE_RSA] + $c);'
+        'openssl_pkey_export($k, $pem, null, $c); $pub = openssl_pkey_get_details($k)["key"];'
+        'echo json_encode(["pem" => base64_encode($pem), "pub" => $pub]);'))
+    video = {"CLOUDFLARE_ACCOUNT_ID": "cf_account", "CLOUDFLARE_STREAM_API_TOKEN": "cf_test_token",
+             "CLOUDFLARE_STREAM_KEY_ID": "key123", "CLOUDFLARE_STREAM_KEY_PEM": keys["pem"],
+             "CLOUDFLARE_STREAM_CUSTOMER_CODE": "custcode", "CLOUDFLARE_STREAM_WEBHOOK_SECRET": "whsec_test",
+             "CLOUDFLARE_API_BASE": "http://127.0.0.1:%d/client/v4" % MOCK}
+    write_config(extra=video)
+
+    a = admin_browser()
+    course_id = next(c["id"] for c in mock_state()["courses"].values() if c["slug"] == "graphic-design")
+    lesson = next(l for l in mock_state()["lessons"].values() if l["title"] == "Hierarchy in practice")
+    status, text, _ = a.get("/academy/admin/lesson.php?course=%s&id=%s" % (course_id, lesson["id"]))
+    check("the lesson form offers a video upload", "data-video-upload" in text and "Upload the video" in text)
+    token = re.search(r'data-csrf="([0-9a-f]{64})"', text).group(1)
+    status, body, _ = a.request("POST", "/academy/admin/video-upload.php", {"lesson_id": lesson["id"], "csrf": "0" * 64})
+    check("an upload needs the form token", status == 403, status)
+    s = Browser()
+    s.api("login", email="learner@example.com", password="another long test passphrase")
+    status, _, _ = s.request("POST", "/academy/admin/video-upload.php", {"lesson_id": lesson["id"], "csrf": token})
+    check("a student cannot start an upload", status == 403, status)
+    status, body, _ = a.request("POST", "/academy/admin/video-upload.php", {"lesson_id": lesson["id"], "csrf": token})
+    check("an admin gets a one-time Stream upload address",
+          status == 200 and json.loads(body).get("upload_url", "").startswith("https://upload.videodelivery.net/"), body)
+    upload = mock_state()["stream_uploads"][-1]
+    check("uploads require signed playback and name their lesson",
+          upload.get("requireSignedURLs") is True and upload.get("meta", {}).get("lessonId") == lesson["id"], upload)
+
+    def webhook(event, when=None, secret="whsec_test"):
+        raw = json.dumps(event)
+        t = str(int(when if when is not None else time.time()))
+        sig = hmac.new(secret.encode(), (t + "." + raw).encode(), hashlib.sha256).hexdigest()
+        req = urllib.request.Request(ORIGIN + "/academy/api/stream-webhook.php", data=raw.encode(), method="POST",
+                                     headers={"Content-Type": "application/json", "Webhook-Signature": "time=%s,sig1=%s" % (t, sig)})
+        try:
+            return urllib.request.urlopen(req, timeout=20).status
+        except urllib.error.HTTPError as e:
+            return e.code
+
+    event = {"uid": "abc123def456", "readyToStream": False, "meta": {"lessonId": lesson["id"]}}
+    check("a webhook signed with the wrong secret is refused", webhook(event, secret="nope") == 401)
+    check("an old webhook is refused even with a valid signature", webhook(event, when=time.time() - 3600) == 401)
+    check("a signed webhook attaches the video to its lesson",
+          webhook(event) == 200 and mock_state()["lessons"][lesson["id"]].get("video_asset_id"))
+    status, text, _ = s.get("/academy/learn.php?course=graphic-design&lesson=" + lesson["id"])
+    check("the lesson shows a video area", 'data-video-lesson="%s"' % lesson["id"] in text)
+    status, body, _ = s.request("POST", "/academy/api/playback.php", {"lesson_id": lesson["id"]})
+    check("a video still being prepared says so", status == 409, (status, body))
+    webhook(dict(event, readyToStream=True))
+    status, body, _ = s.request("POST", "/academy/api/playback.php", {"lesson_id": lesson["id"]})
+    data = json.loads(body) if body.startswith("{") else {}
+    url = data.get("embed_url", "")
+    check("an enrolled student gets a signed player address",
+          status == 200 and url.startswith("https://customer-custcode.cloudflarestream.com/") and url.endswith("/iframe"), body[:200])
+    if url:
+        jwt = url.split("/")[3]
+        header, payload, signature = jwt.split(".")
+        claims = b64url_json(payload)
+        check("the token names the video, refuses downloads and lasts two hours",
+              claims["sub"] == "abc123def456" and claims["downloadable"] is False
+              and claims["exp"] - claims["nbf"] == 2 * 3600 + 30 and b64url_json(header)["kid"] == "key123", claims)
+        verified = php_eval('echo openssl_verify(%s, base64_decode(strtr(%s, "-_", "+/")), %s, OPENSSL_ALGO_SHA256);'
+                            % (json.dumps(header + "." + payload), json.dumps(signature), json.dumps(keys["pub"])))
+        check("the token is signed with the Stream key", verified.strip() == "1", verified)
+    status, _, _ = a.request("POST", "/academy/api/playback.php", {"lesson_id": lesson["id"]})
+    check("an account without access gets no token", status == 403, status)
+    status, _, _ = Browser().request("POST", "/academy/api/playback.php", {"lesson_id": lesson["id"]})
+    check("a visitor gets no token", status == 401, status)
+    write_config()
+
+
 def set_mock(key, value):
     state = mock_state()
     state[key] = value
