@@ -13,6 +13,7 @@ require __DIR__ . '/session.php';
 require __DIR__ . '/validate.php';
 require __DIR__ . '/layout.php';
 require __DIR__ . '/catalogue.php';
+require __DIR__ . '/learning.php';
 
 function academy_config(): array
 {

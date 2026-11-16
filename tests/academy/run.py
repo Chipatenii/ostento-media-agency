@@ -151,6 +151,7 @@ def main():
         run()
         run_public()
         run_admin()
+        run_learning()
     finally:
         site.terminate()
         mock.terminate()
@@ -200,7 +201,7 @@ def run():
     status, data = b.api("verify", email=email, code="000000")
     check("a wrong code is rejected", status == 400, data)
     status, data = b.api("verify", email=email, code="123456", next="https://evil.example/")
-    check("verify signs in and ignores an outside next", data.get("redirect") == "/academy/account.php", data)
+    check("verify signs in and ignores an outside next", data.get("redirect") == "/academy/dashboard.php", data)
     access = b.cookie("oa_access")
     check("session cookie is HttpOnly and scoped to /academy/",
           access is not None and access.path == "/academy/" and access.has_nonstandard_attr("HttpOnly"),
@@ -459,6 +460,127 @@ def run_admin():
         os.remove(stored)  # the test cover
 
 
+def admin_browser():
+    """Sign in the administrator made in run_admin()."""
+    a = Browser()
+    a.api("login", email="admin@example.com", password="an administrator passphrase")
+    return a
+
+
+def open_course(a, slug, price=""):
+    course = next(c for c in mock_state()["courses"].values() if c["slug"] == slug)
+    status, text, _ = a.get("/academy/admin/course.php?id=" + course["id"])
+    fields = {"csrf": csrf(text), "title": course["title"], "slug": slug, "category": course["category"],
+              "level": course["level"], "summary": course["summary"], "description": course["description"],
+              "outcomes": "\n".join(course["outcomes"]), "syllabus": "\n".join(course["syllabus"]),
+              "requirements": "\n".join(course["requirements"]), "price": price, "sort_order": str(course["sort_order"]),
+              "is_published": "1", "enrollment_open": "1"}
+    a.form("/academy/admin/course.php?id=" + course["id"], fields)
+    return course["id"]
+
+
+def run_learning():
+    print("Enrolment")
+    a = admin_browser()
+    course_id = open_course(a, "graphic-design")
+    # One required lesson besides the optional sample.
+    status, text, _ = a.get("/academy/admin/lesson.php?course=" + course_id)
+    a.form("/academy/admin/lesson.php?course=" + course_id, {
+        "csrf": csrf(text), "title": "Hierarchy in practice", "module_title": "Foundations", "position": "2",
+        "body": "Make one thing loud.\n\nMake the rest quiet.", "outcome": "Rank three messages.",
+        "practice": "Rank them", "checklist": "One is loudest\nThe rest support it", "recall_question": "What leads?",
+        "recall_answer": "The main message.", "tools": "Paper", "is_required": "1"})
+    required = next(l for l in mock_state()["lessons"].values() if l["course_id"] == course_id and l["title"] == "Hierarchy in practice")
+    status, text, _ = a.get("/academy/admin/lessons.php?course=" + course_id)
+    a.form("/academy/admin/lessons.php?course=" + course_id, {"csrf": csrf(text), "action": "publish", "lesson_id": required["id"], "value": "1"})
+
+    visitor = Browser()
+    status, text, _ = visitor.get("/academy/graphic-design.html")
+    check("an open course offers enrolment", "Enrol at no cost" in text and "/academy/enroll.php?course=graphic-design" in text)
+    status, _, hdrs = visitor.get("/academy/enroll.php?course=graphic-design")
+    check("enrolling while signed out goes to sign in and back",
+          status == 303 and "next=%2Facademy%2Fenroll.php%3Fcourse%3Dgraphic-design" in (hdrs.get("Location") or ""), hdrs.get("Location"))
+
+    s = Browser()
+    s.api("login", email="learner@example.com", password="another long test passphrase")
+    status, text, _ = s.get("/academy/learn.php?course=graphic-design")
+    check("lessons stay closed before enrolment", status == 200 and "Enrol to start learning" in text)
+    status, text, _ = s.get("/academy/dashboard.php")
+    check("the dashboard starts empty", "Your next chapter is waiting" in text and "OA-1000" in text)
+    status, text, _ = s.get("/academy/enroll.php?course=graphic-design")
+    check("the enrolment page asks to confirm", "Enrol at no cost" in text)
+    status, _, _ = s.form("/academy/enroll.php?course=graphic-design", {"csrf": "0" * 64})
+    check("enrolment without the form token is refused", status == 403, status)
+    status, _, hdrs = s.form("/academy/enroll.php?course=graphic-design", {"csrf": csrf(text)})
+    check("enrolment opens the course", status == 303 and "learn.php?course=graphic-design" in (hdrs.get("Location") or ""), status)
+    status, _, hdrs = s.get("/academy/enroll.php?course=graphic-design")
+    check("enrolling twice just opens the course", status == 303 and "learn.php" in (hdrs.get("Location") or ""))
+
+    print("Lessons and progress")
+    lesson_url = "/academy/learn.php?course=graphic-design&lesson=" + required["id"]
+    status, text, _ = s.get("/academy/learn.php?course=graphic-design")
+    check("the first lesson opens", status == 200 and "Lesson 1 of 2" in text and "Sample of Graphic Design" in text, status)
+    status, text, _ = s.get(lesson_url)
+    check("the required lesson shows its checklist", "One is loudest" in text and "Mark lesson complete" in text)
+    token = csrf(text)
+    status, body, _ = s.request("POST", "/academy/api/progress.php", {"lesson_id": required["id"], "checklist_done": [True, False]})
+    check("a half-finished checklist is saved", status == 200 and mock_state()["progress"], body)
+    status, text, _ = s.get(lesson_url)
+    check("the saved tick is shown again", text.count(" checked") >= 1)
+    status, text, _ = s.form(lesson_url, {"csrf": token, "check[0]": "1"})
+    check("a lesson cannot be completed with an unticked item", "Tick every item" in text)
+    status, _, hdrs = s.form(lesson_url, {"csrf": token, "check[0]": "1", "check[1]": "1"})
+    location = hdrs.get("Location") or ""
+    check("completing the last required lesson issues a certificate", status == 303 and "certificate=" in location, location)
+    status, text, _ = s.get(location)
+    check("the lesson then shows as complete", "Lesson complete" in text and "View your certificate" in text)
+
+    status, text, _ = s.get("/academy/dashboard.php")
+    check("the dashboard shows the progress", "1 of 1 required lessons complete" in text and 'aria-valuenow="100"' in text)
+    status, text, _ = s.get("/academy/certificates.php")
+    cert = list(mock_state()["certificates"].values())[0]
+    check("the certificate is listed", "Graphic Design" in text and cert["id"] in text)
+    status, text, _ = s.get("/academy/certificate.php?id=" + cert["id"])
+    check("the certificate shows the student's name", status == 200 and "Test Learner Two" in text and "Print or save as PDF" in text)
+    status, _, _ = a.get("/academy/certificate.php?id=" + cert["id"])
+    check("another account cannot open someone's certificate", status == 404, status)
+
+    print("Student reviews")
+    status, text, _ = s.get("/academy/dashboard.php")
+    status, text2, _ = s.form("/academy/review.php", {"csrf": csrf(text), "course_id": course_id, "rating": "5", "comment": "Too short"})
+    check("a too-short review is refused", "at least 20 characters" in text2)
+    status, _, hdrs = s.form("/academy/review.php", {"csrf": csrf(text), "course_id": course_id, "rating": "5",
+                                                     "comment": "The checklists made every lesson practical."})
+    check("a review is sent for approval", status == 303 and "notice=review" in (hdrs.get("Location") or ""))
+    status, text, _ = a.get("/academy/admin/reviews.php")
+    check("the admin sees it waiting", "The checklists made every lesson practical." in text)
+
+    print("Giving and removing access")
+    status, text, _ = a.get("/academy/admin/students.php?q=learner@example.com")
+    check("an admin finds a student by email", "Test Learner Two" in text and "OA-1000" in text)
+    dm = next(c for c in mock_state()["courses"].values() if c["slug"] == "digital-marketing")
+    learner = next(u["id"] for u in mock_state()["users"].values() if u["email"] == "learner@example.com")
+    status, _, hdrs = a.form("/academy/admin/students.php", {"csrf": csrf(text), "action": "grant", "q": "learner@example.com",
+                                                             "user_id": learner, "course_id": dm["id"], "expires_at": "2030-01-31"})
+    check("access is given", "saved=granted" in (hdrs.get("Location") or ""))
+    status, text, _ = s.get("/academy/dashboard.php")
+    check("the student sees the given course", "Digital Marketing" in text and "Access until 31 January 2030" in text)
+    status, text, _ = a.get("/academy/admin/students.php?q=learner@example.com")
+    a.form("/academy/admin/students.php", {"csrf": csrf(text), "action": "revoke", "q": "learner@example.com",
+                                           "user_id": learner, "course_id": dm["id"]})
+    status, text, _ = s.get("/academy/learn.php?course=digital-marketing")
+    check("removed access closes the lessons", "Enrol to start learning" in text)
+    status, _, _ = s.get("/academy/admin/students.php?q=learner")
+    check("students cannot use the Students page", status == 403, status)
+
+    print("Paid courses")
+    open_course(a, "web-design-development", price="950")
+    status, text, _ = visitor.get("/academy/web-design-development.html")
+    check("a paid course says enrolment needs payment", "Enrol in this course" in text and "pay securely" in text)
+    status, _, hdrs = s.get("/academy/enroll.php?course=web-design-development")
+    check("enrolling in a paid course goes to checkout", status == 303 and "checkout.php?course=web-design-development" in (hdrs.get("Location") or ""))
+
+
 def set_mock(key, value):
     state = mock_state()
     state[key] = value

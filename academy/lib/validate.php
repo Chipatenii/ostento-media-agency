@@ -53,7 +53,7 @@ function valid_uuid(mixed $value): ?string
 
 /* Where a student may be sent after signing in. Anything else, including
    another site or a protocol-relative address, falls back to the default. */
-const DEFAULT_NEXT = '/academy/account.php';
+const DEFAULT_NEXT = '/academy/dashboard.php';
 const NEXT_PAGES = [
     '/academy/account.php',
     '/academy/dashboard.php',
@@ -62,6 +62,7 @@ const NEXT_PAGES = [
     '/academy/billing.php',
     '/academy/checkout.php',
     '/academy/learn.php',
+    '/academy/enroll.php',
 ];
 
 function safe_next(mixed $value): string
@@ -145,6 +146,50 @@ function read_json_body(): array
         throw new InputError('Please try again.');
     }
     return $data;
+}
+
+/* A per-account form token for classic HTML forms, on top of the
+   same-origin check. It cannot be computed without the server's secret key. */
+function form_token(array $account): string
+{
+    $key = setting('SUPABASE_SECRET_KEY') ?: setting('SUPABASE_PUBLISHABLE_KEY');
+    return hash_hmac('sha256', 'academy-form|' . $account['user']['id'], $key);
+}
+
+function form_field(array $account): string
+{
+    return '<input type="hidden" name="csrf" value="' . h(form_token($account)) . '">';
+}
+
+/* True for a genuine form submission from this site by this account. */
+function form_posted(array $account): bool
+{
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        return false;
+    }
+    $token = is_string($_POST['csrf'] ?? null) ? $_POST['csrf'] : '';
+    if (!same_origin() || !hash_equals(form_token($account), $token)) {
+        http_response_code(403);
+        exit('This form has expired. Go back, reload the page and try again.');
+    }
+    return true;
+}
+
+function post_text(string $name): string
+{
+    $value = $_POST[$name] ?? '';
+    return is_string($value) ? trim(str_replace("\r\n", "\n", $value)) : '';
+}
+
+/** One item per line, blank lines dropped. */
+function post_lines(string $name): array
+{
+    return array_values(array_filter(array_map('trim', explode("\n", post_text($name))), 'strlen'));
+}
+
+function post_flag(string $name): bool
+{
+    return ($_POST[$name] ?? '') === '1';
 }
 
 /* Guards shared by every JSON endpoint. */

@@ -59,6 +59,13 @@ academy_page_start(['title' => ($student ? 'Your account' : 'Sign in') . ' | Ost
                             <button class="btn btn--secondary btn--lg" type="button" data-sign-out>Sign out</button>
                         </div>
                     </form>
+                    <ul class="dashboard-links">
+                        <li><a href="/academy/dashboard.php">My learning</a></li>
+                        <li><a href="/academy/certificates.php">Your certificates</a></li>
+<?php if (($student['profile']['role'] ?? '') === 'admin'): ?>
+                        <li><a href="/academy/admin/">Academy admin</a></li>
+<?php endif; ?>
+                    </ul>
                 </div>
 <?php else: ?>
                 <div class="panel account-panel" data-auth data-next="<?= h($next) ?>" data-mode="login">

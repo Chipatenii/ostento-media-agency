@@ -90,6 +90,14 @@ academy_page_start([
                         <div class="course-aside__body">
                             <span class="work-card__tag">Your next step</span>
                             <h2 id="enrol-title"><?= h(course_price($course)) ?></h2>
+<?php if (!empty($course['enrollment_open'])): ?>
+                            <p><?= $course['price_minor'] === null ? 'Create a free account and start learning straight away.' : 'Create a free account, then pay securely to start learning.' ?><?= $course['access_days'] ? ' Access lasts ' . (int) $course['access_days'] . ' days.' : '' ?></p>
+                            <a class="btn btn--primary btn--lg" href="<?= h('/academy/enroll.php?course=' . rawurlencode($course['slug'])) ?>"><?= $course['price_minor'] === null ? 'Enrol at no cost' : 'Enrol in this course' ?></a>
+<?php if ($sample): ?>
+                            <a class="btn btn--secondary btn--lg" href="<?= h(sample_url($course)) ?>">Try the free sample</a>
+<?php endif; ?>
+                            <p class="form-note">Already enrolled? <a href="/academy/dashboard.php">Go to my learning</a>.</p>
+<?php else: ?>
                             <p><?= $sample ? 'Look around and try the free sample while we prepare the full course.' : 'Ask us about this course and when it opens.' ?></p>
 <?php if ($sample): ?>
                             <a class="btn btn--primary btn--lg" href="<?= h(sample_url($course)) ?>">Try the free sample</a>
@@ -97,6 +105,7 @@ academy_page_start([
                             <a class="btn btn--secondary btn--lg" href="<?= h(enquiry_link('Ostento Academy: ' . $course['title'])) ?>">Ask about this course</a>
 <?php if ($sample): ?>
                             <p class="form-note">No account needed for the sample.</p>
+<?php endif; ?>
 <?php endif; ?>
                         </div>
                     </aside>

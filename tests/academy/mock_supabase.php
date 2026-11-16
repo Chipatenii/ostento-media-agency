@@ -49,6 +49,13 @@ function seed_lessons(): array
     return $lessons;
 }
 
+function has_access(string $userId, string $courseId): bool
+{
+    global $state;
+    $e = $state['enrollments'][$userId . '|' . $courseId] ?? null;
+    return $e && $e['status'] === 'active' && ($e['expires_at'] === null || strtotime($e['expires_at']) > time());
+}
+
 function caller_is_admin(): bool
 {
     global $state;
@@ -236,12 +243,121 @@ switch (true) {
         reply(200, filtered($rows, $query));
 
     case $method === 'GET' && $path === '/rest/v1/lessons':
-        // Without an enrolment only an administrator sees lessons directly.
-        reply(200, caller_is_admin() ? filtered($state['lessons'], $query) : []);
+        // Published lessons of courses the caller can access; everything for an administrator.
+        $u = bearer_user();
+        $rows = caller_is_admin() ? $state['lessons'] : array_filter($state['lessons'],
+            fn ($l) => $u && $l['is_published'] && has_access($u['id'], $l['course_id']));
+        reply(200, filtered($rows, $query));
 
     case $method === 'GET' && $path === '/rest/v1/course_reviews':
-        $rows = caller_is_admin() ? $state['reviews'] : array_filter($state['reviews'], fn ($r) => $r['status'] === 'approved');
+        $u = bearer_user();
+        $rows = caller_is_admin() ? $state['reviews'] : array_filter($state['reviews'],
+            fn ($r) => $r['status'] === 'approved' || ($u && $r['student_id'] === $u['id']));
         reply(200, filtered($rows, $query));
+
+    case $method === 'GET' && in_array($path, ['/rest/v1/lesson_progress', '/rest/v1/certificates'], true):
+        $u = bearer_user();
+        $table = $path === '/rest/v1/certificates' ? 'certificates' : 'progress';
+        $rows = $u ? array_filter($state[$table] ?? [], fn ($r) => $r['user_id'] === $u['id']) : [];
+        unset($query['revoked_at']);
+        reply(200, filtered($rows, $query));
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/effective_course_access':
+        $u = bearer_user() ?? reply(400, ['message' => 'Verified sign-in required']);
+        $rows = [];
+        foreach ($state['enrollments'] ?? [] as $e) {
+            if ($e['user_id'] === $u['id'] && has_access($u['id'], $e['course_id'])) {
+                $rows[] = ['course_id' => $e['course_id'], 'access_source' => $e['source'] === 'payment' ? 'purchase' : 'grant',
+                    'expires_at' => $e['expires_at'], 'plan_id' => null];
+            }
+        }
+        reply(200, $rows);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/self_enroll':
+        $u = bearer_user() ?? reply(400, ['message' => 'Verified sign-in required']);
+        $c = $state['courses'][$body['p_course_id']] ?? null;
+        if (!$c || !$c['is_published'] || !$c['enrollment_open']) {
+            reply(400, ['message' => 'Course is not open for enrolment']);
+        }
+        if ($c['price_minor'] !== null) {
+            reply(400, ['message' => 'This course requires payment']);
+        }
+        $state['enrollments'][$u['id'] . '|' . $c['id']] ??= ['user_id' => $u['id'], 'course_id' => $c['id'],
+            'status' => 'active', 'source' => 'grant', 'expires_at' => null, 'created_at' => date(DATE_ATOM)];
+        reply(200, ['created' => true]);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/grant_enrollment':
+        require_admin_rpc();
+        $key = $body['p_user_id'] . '|' . $body['p_course_id'];
+        $state['enrollments'][$key] = array_merge($state['enrollments'][$key] ?? ['source' => 'grant', 'created_at' => date(DATE_ATOM)],
+            ['user_id' => $body['p_user_id'], 'course_id' => $body['p_course_id'], 'status' => 'active', 'expires_at' => $body['p_expires_at']]);
+        reply(200, ['user_id' => $body['p_user_id']]);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/revoke_enrollment':
+        require_admin_rpc();
+        $key = $body['p_user_id'] . '|' . $body['p_course_id'];
+        if (($state['enrollments'][$key]['status'] ?? '') !== 'active') {
+            reply(400, ['message' => 'This student has no active enrolment in that course']);
+        }
+        $state['enrollments'][$key]['status'] = 'revoked';
+        reply(200, ['status' => 'revoked']);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/find_students':
+        require_admin_rpc();
+        $q = strtolower(trim($body['p_query'] ?? ''));
+        $found = [];
+        foreach ($state['profiles'] as $p) {
+            $email = strtolower($state['users'][$p['id']]['email']);
+            if ($email === $q || strtolower($p['student_number']) === $q || str_contains(strtolower($p['full_name']), $q)) {
+                $found[] = $p + ['email' => $email, 'created_at' => '2026-11-16T00:00:00Z', 'enrollments' => array_values(array_filter(
+                    $state['enrollments'] ?? [], fn ($e) => $e['user_id'] === $p['id']))];
+            }
+        }
+        reply(200, $found);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/save_lesson_progress':
+        $u = bearer_user() ?? reply(400, ['message' => 'Verified sign-in required']);
+        $l = $state['lessons'][$body['p_lesson_id']] ?? null;
+        if (!$l || !$l['is_published'] || !has_access($u['id'], $l['course_id'])) {
+            reply(400, ['message' => 'Course access required']);
+        }
+        $key = $u['id'] . '|' . $l['id'];
+        $state['progress'][$key] = array_merge($state['progress'][$key] ?? ['user_id' => $u['id'], 'lesson_id' => $l['id'],
+            'completed_at' => null], ['checklist_done' => $body['p_checklist_done']]);
+        reply(200, ['practice_done' => !in_array(false, $body['p_checklist_done'], true)]);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/complete_lesson':
+        $u = bearer_user() ?? reply(400, ['message' => 'Verified sign-in required']);
+        $l = $state['lessons'][$body['p_lesson_id']] ?? null;
+        if (!$l || !$l['is_published'] || !has_access($u['id'], $l['course_id'])) {
+            reply(400, ['message' => 'Course access required']);
+        }
+        $key = $u['id'] . '|' . $l['id'];
+        $state['progress'][$key] = array_merge($state['progress'][$key] ?? ['user_id' => $u['id'], 'lesson_id' => $l['id'],
+            'checklist_done' => []], ['completed_at' => $state['progress'][$key]['completed_at'] ?? date(DATE_ATOM)]);
+        $required = array_filter($state['lessons'], fn ($x) => $x['course_id'] === $l['course_id'] && $x['is_required'] && $x['is_published']);
+        $left = array_filter($required, fn ($x) => empty($state['progress'][$u['id'] . '|' . $x['id']]['completed_at']));
+        $certificate = null;
+        if ($required && !$left) {
+            $ckey = $u['id'] . '|' . $l['course_id'];
+            $state['certificates'][$ckey] ??= ['id' => sprintf('ce000000-0000-4000-8000-%012x', random_int(0, 0xffffffffffff)),
+                'user_id' => $u['id'], 'course_id' => $l['course_id'], 'student_name' => $state['profiles'][$u['id']]['full_name'],
+                'student_number' => $state['profiles'][$u['id']]['student_number'],
+                'course_title' => $state['courses'][$l['course_id']]['title'], 'issued_at' => date(DATE_ATOM)];
+            $certificate = $state['certificates'][$ckey]['id'];
+        }
+        reply(200, ['completed' => true, 'certificate_id' => $certificate]);
+
+    case $method === 'POST' && $path === '/rest/v1/rpc/submit_course_review':
+        $u = bearer_user() ?? reply(400, ['message' => 'Verified sign-in required']);
+        if (!has_access($u['id'], $body['p_course_id'])) {
+            reply(400, ['message' => 'Course access required']);
+        }
+        $id = sprintf('7e000000-0000-4000-8000-%012x', crc32($u['id'] . $body['p_course_id']));
+        $state['reviews'][$id] = ['id' => $id, 'course_id' => $body['p_course_id'], 'student_id' => $u['id'],
+            'rating' => $body['p_rating'], 'comment' => trim($body['p_comment']), 'status' => 'pending',
+            'reviewer_name' => explode(' ', $state['profiles'][$u['id']]['full_name'])[0], 'created_at' => date(DATE_ATOM)];
+        reply(200, ['id' => $id, 'status' => 'pending']);
 
     case $method === 'POST' && $path === '/rest/v1/rpc/sample_lesson':
         foreach ($state['courses'] as $c) {
