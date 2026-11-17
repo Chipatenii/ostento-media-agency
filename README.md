@@ -235,13 +235,15 @@ change after real sandbox testing. To run the sandbox, fill in the `LIPILA_*`
 and `COMMERCE_*` settings and add a cPanel cron job every 10 minutes:
 `php /home/<cpanel-user>/public_html/academy/lib/cron-payments.php`.
 
-**Database updates.** Apply these once, in order, in the Supabase SQL editor
-(or with the Supabase CLI) before uploading the new PHP pages:
-1. `database/migrations/20261116120000_admin_content.sql`: creating courses and
+**Database updates.** Both were applied to the live Ostento_Academy project on
+17 November 2026, under these same version numbers. For a new project (such as
+a payments sandbox), apply them once, in order, after `schema.sql`, `seed.sql`
+and the commerce foundation:
+1. `database/migrations/20261117063000_admin_content.sql`: creating courses and
    editing every detail, editing and reordering lessons, one free sample per
    course, and the public sample lesson. It also copies the three sample lessons
    that used to live in the website code.
-2. `database/migrations/20261116130000_student_admin.sql`: finding students and
+2. `database/migrations/20261117063012_student_admin.sql`: finding students and
    removing access, for the console's Students page.
 Video and payments need no database change.
 

@@ -1,4 +1,4 @@
-// The student admin update (database/migrations/20261116130000_student_admin.sql)
+// The student admin update (database/migrations/20261117063012_student_admin.sql)
 // and the learning rules it relies on, on the real baseline in an in-memory
 // Postgres. Local only:  cd tests/database && npm install && npm test
 import test from "node:test";
@@ -24,7 +24,7 @@ async function database() {
     grant execute on all functions in schema auth to anon, authenticated, service_role;
   `);
   for (const file of ["schema.sql", "migrations/20260910143046_commerce_foundation.sql", "seed.sql",
-    "migrations/20261116120000_admin_content.sql", "migrations/20261116130000_student_admin.sql"]) {
+    "migrations/20261117063000_admin_content.sql", "migrations/20261117063012_student_admin.sql"]) {
     await pg.exec(await sql(file));
   }
   await pg.query("insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data) values ($1, 'admin@example.com', now(), $2), ($3, 'Learner@Example.com', now(), $4)",

@@ -1,4 +1,4 @@
-// The admin content update (database/migrations/20261116120000_admin_content.sql)
+// The admin content update (database/migrations/20261117063000_admin_content.sql)
 // run on the real baseline in an in-memory Postgres. Local only.
 //
 //   cd tests/database && npm install && npm test
@@ -30,7 +30,7 @@ async function database() {
   await pg.exec(await sql("schema.sql"));
   await pg.exec(await sql("migrations/20260910143046_commerce_foundation.sql"));
   await pg.exec(await sql("seed.sql"));
-  await pg.exec(await sql("migrations/20261116120000_admin_content.sql"));
+  await pg.exec(await sql("migrations/20261117063000_admin_content.sql"));
   await pg.query("insert into auth.users(id, email_confirmed_at, raw_user_meta_data) values ($1, now(), $2), ($3, now(), $4)",
     [admin, JSON.stringify({ full_name: "Site Admin" }), student, JSON.stringify({ full_name: "A Student" })]);
   await pg.query("insert into auth.sessions(id, user_id) values ($1, $2), ($3, $4)", [adminSession, admin, studentSession, student]);
@@ -181,6 +181,6 @@ test("the update can be applied once and changes no table grants", async () => {
   await as(pg, "anon");
   await rejects(pg.query("select public.save_course(null,'a','b','c','d','e','f','g','{}','{}','{}',0)"), /permission denied/);
   await pg.exec("reset role");
-  await rejects(pg.exec(await sql("migrations/20261116120000_admin_content.sql")), /already exists/);
+  await rejects(pg.exec(await sql("migrations/20261117063000_admin_content.sql")), /already exists/);
   await pg.close();
 });
