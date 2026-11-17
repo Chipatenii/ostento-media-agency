@@ -11,28 +11,34 @@ try {
 } catch (SupabaseError) {
     $courses = [];
 }
+$samples = [];
 $firstSample = null;
-$withSample = 0;
 foreach ($courses as $course) {
     try {
-        if (course_sample($course['slug'])) {
-            $firstSample ??= $course;
-            $withSample++;
-        }
+        $sample = course_sample($course['slug']);
     } catch (SupabaseError) {
         break;
     }
+    if ($sample) {
+        $samples[$course['slug']] = $sample;
+        $firstSample ??= $course;
+    }
 }
+$count = count($courses);
+$topics = array_sum(array_map('topic_count', $courses));
 $sampleNote = match (true) {
-    $withSample === 0 => 'Browse the course outlines.',
-    $withSample === count($courses) => (count($courses) === 1 ? 'It has' : 'Each one has') . ' a free sample lesson. No account needed.',
-    default => 'Courses with a free sample lesson say so on their page. No account needed.',
+    !$samples => 'Browse the course outlines and find your starting point.',
+    count($samples) === $count => ($count === 1 ? 'It has' : 'Each one has') . ' a free lesson you can try without an account.',
+    default => 'Look for the free lesson badge to try a course without an account.',
 };
+// The hero shows a real lesson from the catalogue, so it previews the platform honestly.
+$preview = $firstSample ? $samples[$firstSample['slug']] : null;
 
 header('Cache-Control: public, max-age=300');
 academy_page_start([
+    'section' => 'courses',
     'title' => 'Ostento Academy | Design, Development & Marketing Courses',
-    'description' => 'Learn graphic design, web design and development, and digital marketing with Ostento Academy in Lusaka. Browse the courses and try a free sample lesson.',
+    'description' => 'Learn graphic design, web design and development, and digital marketing with Ostento Academy in Lusaka. Short lessons, practical exercises, progress tracking and a certificate. Try a free lesson.',
     'canonical' => absolute_url('/academy.html'),
     'image' => absolute_url('/assets/images/academy/digital-skills-hub.webp'),
     'jsonld' => [
@@ -45,53 +51,85 @@ academy_page_start([
         ], $courses, array_keys($courses)),
     ],
 ]);
-$count = count($courses);
-$countWords = [1 => 'One course', 2 => 'Two courses', 3 => 'Three courses', 4 => 'Four courses', 5 => 'Five courses'];
+$countWords = [1 => 'One course', 2 => 'Two courses', 3 => 'Three courses', 4 => 'Four courses', 5 => 'Five courses', 6 => 'Six courses'];
 ?>
     <main id="main" class="standalone-main">
         <section class="section academy-hero">
             <div class="container academy-hero__grid">
                 <div class="academy-hero__copy">
-                    <p class="work-card__tag">Ostento Academy</p>
+                    <p class="academy-eyebrow"><?= icon('spark') ?> Online courses from Ostento, Lusaka</p>
                     <h1 class="academy-title">Build the skill.<br><em>Make it real.</em></h1>
-                    <p class="lede">Learn graphic design, web design and development, and digital marketing through focused lessons and practical work you can do on your phone.</p>
+                    <p class="lede">Learn graphic design, web design and development, and digital marketing in short lessons with practical work you can do on your phone. Track your progress and earn a certificate.</p>
                     <div class="hero__actions">
-                        <a class="btn btn--primary btn--lg" href="#courses">Explore the courses</a>
+                        <a class="btn btn--primary btn--lg" href="#courses">Browse courses</a>
 <?php if ($firstSample): ?>
                         <a class="btn btn--secondary btn--lg" href="<?= h(sample_url($firstSample)) ?>">Try a free lesson</a>
 <?php endif; ?>
                     </div>
-                    <p class="form-note">Course outlines and free sample lessons are open now. Full course enrolment opens soon.</p>
+                    <ul class="academy-ticks">
+                        <li><?= icon('check') ?> Learn on your phone</li>
+                        <li><?= icon('check') ?> Practical exercises</li>
+                        <li><?= icon('check') ?> Certificate on completion</li>
+                    </ul>
+<?php if ($courses && !array_filter($courses, fn ($c) => !empty($c['enrollment_open']))): ?>
+                    <p class="form-note"><?= $samples ? 'Free lessons are open now. ' : '' ?>Full course enrolment opens soon.</p>
+<?php endif; ?>
                 </div>
-                <figure class="academy-hero__media">
-                    <img src="/assets/images/academy/digital-skills-hub.webp" alt="A learner holding a tablet displaying the word Skills" width="2048" height="1473" sizes="(max-width: 900px) calc(100vw - 48px), 560px" decoding="async" fetchpriority="high">
-                </figure>
+                <div class="platform-preview" aria-hidden="true">
+                    <div class="platform-preview__window">
+                        <div class="platform-preview__top">
+                            <span class="platform-preview__dots"><i></i><i></i><i></i></span>
+                            <span><?= $firstSample ? h($firstSample['title']) : 'Your course' ?></span>
+                        </div>
+                        <div class="platform-preview__body">
+                            <div class="platform-preview__progress">
+                                <span>Course progress</span><strong>3 of 8</strong>
+                                <div class="progress"><span style="width: 38%"></span></div>
+                            </div>
+                            <p class="platform-preview__tag"><?= $preview ? h($preview['module_title']) : 'Lesson 4' ?></p>
+                            <p class="platform-preview__title"><?= $preview ? h($preview['title']) : 'Give your work a clear starting point' ?></p>
+                            <div class="platform-preview__tabs"><span class="is-on">Learn</span><span>Practise</span><span>Recall</span></div>
+                            <ul class="platform-preview__checks">
+<?php foreach (array_slice($preview['checklist'] ?? ['Read the lesson', 'Try the exercise', 'Check your work'], 0, 3) as $i => $item): ?>
+                                <li class="<?= $i < 2 ? 'is-done' : '' ?>"><span><?= $i < 2 ? icon('check') : '' ?></span><?= h($item) ?></li>
+<?php endforeach; ?>
+                            </ul>
+                            <span class="platform-preview__button">Mark lesson complete</span>
+                        </div>
+                    </div>
+                    <div class="platform-preview__badge"><?= icon('award') ?><span><strong>Certificate earned</strong>Course complete</span></div>
+                </div>
             </div>
         </section>
+
+<?php if ($courses): ?>
+        <section class="academy-stats" aria-label="The Academy at a glance">
+            <div class="container academy-stats__grid">
+                <div><strong><?= $count ?></strong><span><?= $count === 1 ? 'course' : 'courses' ?> open to explore</span></div>
+<?php if ($topics): ?>
+                <div><strong><?= $topics ?></strong><span>topics across the courses</span></div>
+<?php endif; ?>
+<?php if ($samples): ?>
+                <div><strong><?= count($samples) ?></strong><span>free <?= count($samples) === 1 ? 'lesson' : 'lessons' ?>, no account needed</span></div>
+<?php endif; ?>
+                <div><strong>1</strong><span>certificate for every finished course</span></div>
+            </div>
+        </section>
+<?php endif; ?>
 
         <section class="section home-section home-section--tint" id="courses" aria-labelledby="academy-courses-title">
             <div class="container">
                 <div class="home-head reveal">
-                    <h2 class="sec-title" id="academy-courses-title"><?= h($countWords[$count] ?? ($count . ' courses')) ?> to start with</h2>
+                    <h2 class="sec-title" id="academy-courses-title"><?= $count ? h($countWords[$count] ?? ($count . ' courses')) . ' to start with' : 'Our courses' ?></h2>
                     <p class="muted"><?= h($sampleNote) ?></p>
                 </div>
 <?php if (!$courses): ?>
                 <p class="muted">The course list is not available right now. Please try again in a few minutes.</p>
 <?php else: ?>
                 <div class="course-grid">
-<?php foreach ($courses as $course): ?>
-                    <article class="course-card reveal">
-                        <div class="course-card__media">
-                            <img src="<?= h(cover_url($course['cover'])) ?>" alt="" width="1536" height="1024" loading="lazy" decoding="async">
-                        </div>
-                        <div class="course-card__body">
-                            <span class="work-card__tag"><?= course_label($course) ?></span>
-                            <h3><a class="course-card__link" href="<?= h(course_url($course)) ?>"><?= h($course['title']) ?></a></h3>
-                            <p><?= h($course['summary']) ?></p>
-                            <p class="course-card__status"><?= h(course_price($course)) ?></p>
-                        </div>
-                    </article>
-<?php endforeach; ?>
+<?php foreach ($courses as $course) {
+    render_course_card($course, isset($samples[$course['slug']]));
+} ?>
                 </div>
 <?php endif; ?>
             </div>
@@ -100,29 +138,67 @@ $countWords = [1 => 'One course', 2 => 'Two courses', 3 => 'Three courses', 4 =>
         <section class="section home-section" aria-labelledby="academy-method-title">
             <div class="container">
                 <div class="home-head reveal">
-                    <h2 class="sec-title" id="academy-method-title">Small steps, real skills</h2>
+                    <h2 class="sec-title" id="academy-method-title">How every lesson works</h2>
+                    <p class="muted">Short enough for a bus ride. Practical enough to change how you work.</p>
                 </div>
-                <ol class="home-steps home-steps--3">
-                    <li class="reveal"><span class="home-steps__number" aria-hidden="true">01</span><h3>Choose your starting point</h3><p>Find the course that fits what you want to create.</p></li>
-                    <li class="reveal"><span class="home-steps__number" aria-hidden="true">02</span><h3>Learn it, then try it</h3><p>Practical prompts turn each lesson into something you can do.</p></li>
-                    <li class="reveal"><span class="home-steps__number" aria-hidden="true">03</span><h3>See how far you&rsquo;ve come</h3><p>Track your completed lessons and earn a certificate when you finish a course.</p></li>
+                <ol class="academy-steps">
+<?php foreach (LEARNING_STEPS as $i => [$icon, $title, $text]): ?>
+                    <li class="reveal">
+                        <span class="academy-steps__icon"><?= icon($icon) ?></span>
+                        <span class="academy-steps__number" aria-hidden="true"><?= sprintf('%02d', $i + 1) ?></span>
+                        <h3><?= h($title) ?></h3>
+                        <p><?= h($text) ?></p>
+                    </li>
+<?php endforeach; ?>
                 </ol>
+            </div>
+        </section>
+
+        <section class="section home-section home-section--tint" aria-labelledby="academy-faq-title">
+            <div class="container academy-faq">
+                <div class="home-head reveal">
+                    <h2 class="sec-title" id="academy-faq-title">Questions, answered</h2>
+                    <p class="muted">Something else on your mind? <a href="<?= h(enquiry_link('Ostento Academy question')) ?>">Ask us</a>.</p>
+                </div>
+                <div class="academy-faq__list">
+                    <details>
+                        <summary>Do I need a laptop?</summary>
+                        <p>No. Lessons are written for phone screens and most exercises work on paper or a phone. Each course and lesson lists anything extra you need, so you know before you start.</p>
+                    </details>
+<?php if ($samples): ?>
+                    <details>
+                        <summary>Can I try a course before I enrol?</summary>
+                        <p>Yes. Courses with the free lesson badge let you open a complete lesson without an account, so you can see exactly how the Academy works.</p>
+                    </details>
+<?php endif; ?>
+                    <details>
+                        <summary>How is my progress saved?</summary>
+                        <p>Each lesson ends with a short checklist. Your ticks save as you go, and once you mark a lesson complete your course progress updates, so you can stop and pick up again on any device.</p>
+                    </details>
+                    <details>
+                        <summary>Do I get a certificate?</summary>
+                        <p>Yes. Finish every required lesson in a course and your certificate appears in your account with your name and student number, ready to print or save as a PDF.</p>
+                    </details>
+                    <details>
+                        <summary>What does it cost?</summary>
+                        <p>Each course page shows its price and how long your access lasts. <a href="/academy/pricing.php">Pricing and membership</a> lists every option in one place.</p>
+                    </details>
+                </div>
             </div>
         </section>
 
         <section class="section studio-contact" aria-labelledby="academy-contact-title">
             <div class="container studio-contact__inner reveal">
                 <div>
-                    <h2 id="academy-contact-title">Curious? Try a lesson.</h2>
-                    <p>Start with a free sample, or ask us when full courses and enrolment open.</p>
+                    <h2 id="academy-contact-title">Your first lesson is waiting.</h2>
+                    <p><?= $firstSample ? 'Open a free lesson now, or sign in to carry on where you left off.' : 'Sign in to carry on where you left off, or ask us about the courses.' ?></p>
                 </div>
                 <div class="studio-actions">
 <?php if ($firstSample): ?>
                     <a class="btn btn--primary" href="<?= h(sample_url($firstSample)) ?>">Try a free lesson</a>
 <?php endif; ?>
-                    <a class="studio-text-link" href="/academy/pricing.php">Pricing and membership <span aria-hidden="true">&rarr;</span></a>
-                    <a class="studio-text-link" href="<?= h(enquiry_link('Ostento Academy course enquiry')) ?>">Ask about courses <span aria-hidden="true">&rarr;</span></a>
                     <a class="studio-text-link" href="/academy/dashboard.php">Student sign in <span aria-hidden="true">&rarr;</span></a>
+                    <a class="studio-text-link" href="<?= h(enquiry_link('Ostento Academy course enquiry')) ?>">Ask about courses <span aria-hidden="true">&rarr;</span></a>
                 </div>
             </div>
         </section>

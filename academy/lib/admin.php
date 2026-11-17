@@ -22,7 +22,7 @@ function require_admin(): array
     $student = require_student();
     if (($student['profile']['role'] ?? '') !== 'admin') {
         http_response_code(403);
-        academy_page_start(['title' => 'Administrators only | Ostento Academy']);
+        academy_page_start(['section' => 'admin', 'student' => $student, 'title' => 'Administrators only | Ostento Academy']);
         ?>
     <main id="main" class="standalone-main">
         <section class="section">
@@ -177,7 +177,7 @@ function remove_cover_upload(?string $cover): void
 
 function admin_page_start(string $title, string $current): void
 {
-    academy_page_start(['title' => $title . ' | Academy admin']);
+    academy_page_start(['section' => 'admin', 'student' => current_student(), 'title' => $title . ' | Academy admin']);
     $links = ['courses' => ['/academy/admin/', 'Courses'], 'students' => ['/academy/admin/students.php', 'Students'],
         'memberships' => ['/academy/admin/memberships.php', 'Memberships'], 'reviews' => ['/academy/admin/reviews.php', 'Reviews']];
     ?>

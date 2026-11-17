@@ -20,6 +20,7 @@ if ($course === null || $lesson === null) {
 
 header('Cache-Control: public, max-age=300');
 academy_page_start([
+    'section' => 'courses',
     'title' => 'Free ' . $course['title'] . ' Lesson: ' . $lesson['title'] . ' | Ostento Academy',
     'description' => 'Free sample lesson from the Ostento Academy ' . $course['title'] . ' course. ' . $lesson['outcome'] . ' No account needed.',
     'canonical' => absolute_url(sample_url($course)),
@@ -42,8 +43,14 @@ academy_page_start([
     <main id="main" class="standalone-main">
         <section class="section academy-page">
             <div class="container">
-                <a class="back-link" href="<?= h(course_url($course)) ?>"><span aria-hidden="true">&larr;</span> <?= h($course['title']) ?></a>
-                <p class="lesson-banner">Free sample lesson. Explore it without creating an account.</p>
+                <nav class="breadcrumb" aria-label="Breadcrumb">
+                    <ol>
+                        <li><a href="/academy.html#courses">Courses</a></li>
+                        <li><a href="<?= h(course_url($course)) ?>"><?= h($course['title']) ?></a></li>
+                        <li><span aria-current="page">Free lesson</span></li>
+                    </ol>
+                </nav>
+                <p class="lesson-banner"><?= icon('play') ?> Free sample lesson. Explore it without creating an account.</p>
                 <div class="lesson-layout">
                     <article class="lesson-detail">
                         <p class="work-card__tag"><?= h($lesson['module_title']) ?></p>
@@ -62,9 +69,36 @@ if ($lesson['checklist']) {
 $checks .= '<p class="form-note">This is a free sample. Your ticks are for practice and are not saved.</p>';
 render_lesson_tabs($lesson, $checks);
 ?>
-                        <p class="lesson-next"><a class="arrow-link" href="<?= h(course_url($course)) ?>">Explore the full course <span aria-hidden="true">&rarr;</span></a></p>
+                        <nav class="lesson-pager" aria-label="Lessons">
+                            <span></span>
+                            <a class="lesson-pager__link lesson-pager__link--next" href="<?= h(course_url($course)) ?>"><span>Enjoyed it? <?= icon('arrow') ?></span><strong>Explore the full course</strong></a>
+                        </nav>
                     </article>
-<?php render_lesson_aside($lesson); ?>
+<?php render_lesson_aside($lesson, function () use ($course, $lesson) { ?>
+                        <nav class="panel course-contents" aria-labelledby="contents-title">
+                            <div class="course-contents__head">
+                                <h2 id="contents-title">Course content</h2>
+                                <p><?= h($course['title']) ?></p>
+                            </div>
+                            <ol class="course-contents__list">
+                                <li class="is-current">
+                                    <a href="<?= h(sample_url($course)) ?>" aria-current="page">
+                                        <span class="course-contents__status"><?= icon('play') ?></span>
+                                        <span class="course-contents__title"><?= h($lesson['title']) ?> <span class="badge badge--live">Free</span></span>
+                                    </a>
+                                </li>
+<?php foreach ($course['syllabus'] as $i => $item): ?>
+                                <li class="is-locked">
+                                    <span class="course-contents__row">
+                                        <span class="course-contents__status"><?= icon('lock') ?></span>
+                                        <span class="course-contents__title"><?= h($item) ?><span class="visually-hidden"> (open once you enrol)</span></span>
+                                    </span>
+                                </li>
+<?php endforeach; ?>
+                            </ol>
+                            <a class="btn btn--primary course-contents__cta" href="<?= h(course_url($course)) ?>"><?= !empty($course['enrollment_open']) ? 'Unlock the full course' : 'See the full course' ?></a>
+                        </nav>
+<?php }); ?>
                 </div>
             </div>
         </section>

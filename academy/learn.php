@@ -30,7 +30,7 @@ if (!$lessons) {
         $access = student_access($student);
     } catch (SupabaseError) {
     }
-    academy_page_start(['title' => $course['title'] . ' | Ostento Academy']);
+    academy_page_start(['section' => 'learning', 'student' => $student, 'title' => $course['title'] . ' | Ostento Academy']);
     ?>
     <main id="main" class="standalone-main">
         <section class="section">
@@ -67,14 +67,16 @@ if ($lessonId && $lessons[$index]['id'] !== $lessonId) {
 }
 $lesson = $lessons[$index];
 $nextLesson = $lessons[$index + 1] ?? null;
+$prevLesson = $lessons[$index - 1] ?? null;
 $here = lesson_url($course, $lesson);
 $error = null;
 
 try {
-    $progress = student_progress($student)[$lesson['id']] ?? null;
+    $allProgress = student_progress($student);
 } catch (SupabaseError) {
-    $progress = null;
+    $allProgress = [];
 }
+$progress = $allProgress[$lesson['id']] ?? null;
 $completed = !empty($progress['completed_at']);
 
 if (form_posted($student)) {
@@ -102,12 +104,18 @@ if (form_posted($student)) {
 $certificateId = valid_uuid($_GET['certificate'] ?? null);
 $checked = $completed ? array_fill(0, count($lesson['checklist']), true) : ($progress['checklist_done'] ?? []);
 
-academy_page_start(['title' => $lesson['title'] . ' | ' . $course['title'] . ' | Ostento Academy', 'noscript_css' => LESSON_NOSCRIPT_CSS]);
+academy_page_start(['section' => 'learning', 'student' => $student, 'title' => $lesson['title'] . ' | ' . $course['title'] . ' | Ostento Academy', 'noscript_css' => LESSON_NOSCRIPT_CSS]);
 ?>
     <main id="main" class="standalone-main">
         <section class="section academy-page">
             <div class="container">
-                <a class="back-link" href="/academy/dashboard.php"><span aria-hidden="true">&larr;</span> My learning / <?= h($course['title']) ?></a>
+                <nav class="breadcrumb" aria-label="Breadcrumb">
+                    <ol>
+                        <li><a href="/academy/dashboard.php">My learning</a></li>
+                        <li><a href="<?= h(course_url($course)) ?>"><?= h($course['title']) ?></a></li>
+                        <li><span aria-current="page">Lesson <?= $index + 1 ?></span></li>
+                    </ol>
+                </nav>
 <?php if ($certificateId): ?>
                 <p class="form-message" role="status">Course complete. <a href="/academy/certificate.php?id=<?= h($certificateId) ?>">View your certificate</a></p>
 <?php elseif (isset($_GET['done'])): ?>
@@ -147,15 +155,20 @@ ob_start();
 <?php
 render_lesson_tabs($lesson, (string) ob_get_clean());
 ?>
-                        <p class="lesson-next">
-<?php if ($nextLesson): ?>
-                            <a class="arrow-link" href="<?= h(lesson_url($course, $nextLesson)) ?>">Next lesson: <?= h($nextLesson['title']) ?> <span aria-hidden="true">&rarr;</span></a>
+                        <nav class="lesson-pager" aria-label="Lessons">
+<?php if ($prevLesson): ?>
+                            <a class="lesson-pager__link" href="<?= h(lesson_url($course, $prevLesson)) ?>" rel="prev"><span><?= icon('back') ?> Previous</span><strong><?= h($prevLesson['title']) ?></strong></a>
 <?php else: ?>
-                            <a class="arrow-link" href="/academy/dashboard.php">Back to my learning <span aria-hidden="true">&rarr;</span></a>
+                            <span></span>
 <?php endif; ?>
-                        </p>
+<?php if ($nextLesson): ?>
+                            <a class="lesson-pager__link lesson-pager__link--next" href="<?= h(lesson_url($course, $nextLesson)) ?>" rel="next"><span>Next lesson <?= icon('arrow') ?></span><strong><?= h($nextLesson['title']) ?></strong></a>
+<?php else: ?>
+                            <a class="lesson-pager__link lesson-pager__link--next" href="/academy/dashboard.php"><span>Finished here <?= icon('arrow') ?></span><strong>Back to my learning</strong></a>
+<?php endif; ?>
+                        </nav>
                     </article>
-<?php render_lesson_aside($lesson); ?>
+<?php render_lesson_aside($lesson, fn () => render_course_contents($course, $lessons, $allProgress, $lesson['id'])); ?>
                 </div>
             </div>
         </section>

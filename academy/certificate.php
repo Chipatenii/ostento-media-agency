@@ -18,7 +18,7 @@ if (!$certificate) {
     not_found_page('We could not find that certificate.');
 }
 
-academy_page_start(['title' => 'Certificate: ' . $certificate['course_title'] . ' | Ostento Academy']);
+academy_page_start(['section' => 'learning', 'student' => $student, 'title' => 'Certificate: ' . $certificate['course_title'] . ' | Ostento Academy']);
 ?>
     <main id="main" class="standalone-main">
         <section class="section academy-page">

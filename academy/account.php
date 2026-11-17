@@ -15,7 +15,7 @@ $enabled = sign_in_enabled();
 $signupOpen = accounts_enabled();
 $firstName = $student ? explode(' ', trim((string) $student['profile']['full_name']))[0] : '';
 
-academy_page_start(['title' => ($student ? 'Your account' : 'Sign in') . ' | Ostento Academy']);
+academy_page_start(['section' => 'account', 'student' => $student, 'title' => ($student ? 'Your account' : 'Sign in') . ' | Ostento Academy']);
 ?>
     <main id="main" class="standalone-main">
         <section class="section academy-page">

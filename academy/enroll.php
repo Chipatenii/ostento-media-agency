@@ -42,7 +42,7 @@ if (form_posted($student)) {
     }
 }
 
-academy_page_start(['title' => 'Enrol in ' . $course['title'] . ' | Ostento Academy']);
+academy_page_start(['section' => 'learning', 'student' => $student, 'title' => 'Enrol in ' . $course['title'] . ' | Ostento Academy']);
 ?>
     <main id="main" class="standalone-main">
         <section class="section academy-page">

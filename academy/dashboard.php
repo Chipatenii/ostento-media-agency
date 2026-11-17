@@ -1,5 +1,6 @@
 <?php
-/* My learning: the courses a student can access, their progress, and reviews. */
+/* My learning: the student's home in the Academy. Their courses and progress,
+   where to pick up, certificates, reviews, and courses to explore next. */
 declare(strict_types=1);
 require __DIR__ . '/lib/bootstrap.php';
 
@@ -7,29 +8,53 @@ private_page_headers();
 renew_session();
 $student = require_student();
 $error = null;
+$certificates = [];
 try {
     $access = student_access($student);
     $lessons = $access ? student_lessons($student) : [];
     $progress = $access ? student_progress($student) : [];
     $reviews = $access ? student_reviews($student) : [];
     $courses = [];
+    $explore = [];
     foreach (catalogue() as $course) {
         if (isset($access[$course['id']])) {
             $courses[] = $course;
+        } else {
+            $explore[] = $course;
         }
     }
+    try {
+        $certificates = student_certificates($student);
+    } catch (SupabaseError) {
+    }
 } catch (SupabaseError) {
-    [$access, $lessons, $progress, $reviews, $courses] = [[], [], [], [], []];
+    [$access, $lessons, $progress, $reviews, $courses, $explore] = [[], [], [], [], [], []];
     $error = 'Your courses could not be loaded right now. Please try again in a few minutes.';
 }
 $notice = match ($_GET['notice'] ?? '') {
-    'enrolled' => 'You are enrolled. Your first lesson is below.',
+    'enrolled' => 'You are enrolled. Your first lesson is ready below.',
     'review' => 'Thank you. Your review will appear on the site once it is approved.',
     default => null,
 };
-$firstName = explode(' ', trim((string) $student['profile']['full_name']))[0];
 
-academy_page_start(['title' => 'My learning | Ostento Academy']);
+// Each course's state, and the one to pick up first: one already started, else the first unfinished.
+$states = [];
+foreach ($courses as $course) {
+    $own = array_values(array_filter($lessons, fn ($l) => $l['course_id'] === $course['id']));
+    $states[$course['id']] = course_progress($own, $progress);
+}
+$resume = null;
+foreach ([true, false] as $wantStarted) {
+    foreach ($courses as $course) {
+        $s = $states[$course['id']];
+        if (!$resume && $s['next'] && !$s['complete'] && $s['started'] === $wantStarted) {
+            $resume = $course;
+        }
+    }
+}
+$lessonsDone = count(array_filter($progress, fn ($p) => !empty($p['completed_at'])));
+
+academy_page_start(['section' => 'learning', 'student' => $student, 'title' => 'My learning | Ostento Academy']);
 ?>
     <main id="main" class="standalone-main">
         <section class="section academy-page">
@@ -37,8 +62,8 @@ academy_page_start(['title' => 'My learning | Ostento Academy']);
                 <div class="dashboard-head">
                     <div>
                         <p class="work-card__tag">My learning</p>
-                        <h1 class="academy-title">Keep going, <?= h($firstName) ?>.</h1>
-                        <p class="lede">A little progress today is a good place to start.</p>
+                        <h1 class="academy-title"><?= $lessonsDone ? 'Keep going, ' : 'Welcome, ' ?><?= h(first_name($student)) ?>.</h1>
+                        <p class="lede"><?= $lessonsDone ? 'A little progress today is a good place to start.' : 'Your learning starts here, one lesson at a time.' ?></p>
                     </div>
                     <div class="student-number">
                         <span>Student number</span>
@@ -50,28 +75,42 @@ academy_page_start(['title' => 'My learning | Ostento Academy']);
 <?php elseif ($notice): ?>
                 <p class="form-message" role="status"><?= h($notice) ?></p>
 <?php endif; ?>
+
+                <ul class="dashboard-stats" aria-label="Your learning so far">
+                    <li><span class="dashboard-stats__icon"><?= icon('book') ?></span><strong><?= count($courses) ?></strong><span><?= count($courses) === 1 ? 'course' : 'courses' ?></span></li>
+                    <li><span class="dashboard-stats__icon"><?= icon('check') ?></span><strong><?= $lessonsDone ?></strong><span><?= $lessonsDone === 1 ? 'lesson complete' : 'lessons complete' ?></span></li>
+                    <li><span class="dashboard-stats__icon"><?= icon('award') ?></span><strong><?= count($certificates) ?></strong><span><?= count($certificates) === 1 ? 'certificate' : 'certificates' ?></span></li>
+                </ul>
+
+<?php if ($resume):
+    $s = $states[$resume['id']]; ?>
+                <section class="resume-card" aria-labelledby="resume-title">
+                    <img src="<?= h(cover_url($resume['cover'])) ?>" alt="" width="1536" height="1024" decoding="async">
+                    <div class="resume-card__body">
+                        <p class="work-card__tag"><?= $s['started'] ? 'Pick up where you left off' : 'Ready when you are' ?></p>
+                        <h2 id="resume-title"><?= h($s['next']['title']) ?></h2>
+                        <p class="resume-card__course"><?= h($resume['title']) ?> &middot; <?= h($s['next']['module_title']) ?></p>
+                        <?= progress_bar($s['percent'], $resume['title'] . ' progress') ?>
+<?php if ($s['total']): ?>
+                        <p class="form-note"><?= h($s['done'] . ' of ' . $s['total'] . ' required lessons complete') ?></p>
+<?php endif; ?>
+                        <a class="btn btn--primary btn--lg" href="<?= h(lesson_url($resume, $s['next'])) ?>"><?= icon('play') ?> <?= $s['started'] ? 'Resume lesson' : 'Start your first lesson' ?></a>
+                    </div>
+                </section>
+<?php endif; ?>
+
                 <div class="dashboard-grid">
                     <div class="dashboard-courses">
+                        <h2 class="dashboard-section-title">Your courses</h2>
 <?php if (!$courses && !$error): ?>
                         <div class="panel dashboard-empty">
                             <h2>Your next chapter is waiting.</h2>
-                            <p>The courses you enrol in will appear here. Explore the course outlines to find your starting point.</p>
+                            <p>The courses you enrol in will appear here with your progress. Start with a free lesson, or choose a course below.</p>
                             <a class="btn btn--primary" href="/academy.html#courses">Find your course</a>
                         </div>
 <?php endif; ?>
 <?php foreach ($courses as $course):
-    $courseLessons = array_values(array_filter($lessons, fn ($l) => $l['course_id'] === $course['id']));
-    $required = array_values(array_filter($courseLessons, fn ($l) => !empty($l['is_required'])));
-    $done = count(array_filter($required, fn ($l) => !empty($progress[$l['id']]['completed_at'])));
-    $percent = $required ? (int) round($done / count($required) * 100) : 0;
-    $next = null;
-    foreach ($courseLessons as $l) {
-        if (empty($progress[$l['id']]['completed_at'])) {
-            $next = $l;
-            break;
-        }
-    }
-    $next ??= $courseLessons[0] ?? null;
+    $s = $states[$course['id']];
     $row = $access[$course['id']];
     $review = $reviews[$course['id']] ?? null;
 ?>
@@ -81,13 +120,16 @@ academy_page_start(['title' => 'My learning | Ostento Academy']);
                                 <span class="work-card__tag"><?= course_label($course) ?></span>
                                 <h2><?= h($course['title']) ?></h2>
                                 <p class="form-note"><?= $row['access_source'] === 'subscription' ? 'Included in your membership' : 'Your course enrolment' ?><?= $row['expires_at'] ? ' &middot; Access until ' . h(lusaka_date($row['expires_at'])) : '' ?></p>
-                                <p><?= $required ? $done . ' of ' . count($required) . ' required lessons complete' : 'Your lessons are being prepared.' ?></p>
-                                <div class="progress" role="progressbar" aria-label="<?= h($course['title']) ?> progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<?= $percent ?>"><span style="width: <?= $percent ?>%"></span></div>
+                                <div class="learning-card__progress">
+                                    <?= progress_bar($s['percent'], $course['title'] . ' progress') ?>
+                                    <span><?= $s['total'] ? $s['percent'] . '%' : '' ?></span>
+                                </div>
+                                <p><?= $s['total'] ? h($s['done'] . ' of ' . $s['total'] . ' required lessons complete') : 'Your lessons are being prepared.' ?></p>
                                 <div class="learning-card__actions">
-<?php if ($next): ?>
-                                    <a class="btn btn--primary" href="<?= h(lesson_url($course, $next)) ?>"><?= $percent === 100 ? 'Revisit your learning' : ($done ? 'Continue learning' : 'Start learning') ?></a>
+<?php if ($s['next']): ?>
+                                    <a class="btn btn--primary" href="<?= h(lesson_url($course, $s['next'])) ?>"><?= $s['complete'] ? 'Revisit your learning' : ($s['started'] ? 'Continue learning' : 'Start learning') ?></a>
 <?php endif; ?>
-<?php if ($percent === 100): ?>
+<?php if ($s['complete']): ?>
                                     <a class="studio-text-link" href="/academy/certificates.php">Your certificate <span aria-hidden="true">&rarr;</span></a>
 <?php endif; ?>
                                 </div>
@@ -114,22 +156,40 @@ academy_page_start(['title' => 'My learning | Ostento Academy']);
                         </article>
 <?php endforeach; ?>
                     </div>
-                    <aside class="panel dashboard-aside">
-                        <h2>One lesson. One small project.</h2>
-                        <p>Choose a small task you can finish today. Leave yourself a note about what to try next time.</p>
-                        <ol>
-                            <li>Pick one idea to focus on.</li>
-                            <li>Make something with it.</li>
-                            <li>Explain what you learned without your notes.</li>
-                        </ol>
-                        <ul class="dashboard-links">
-                            <li><a href="/academy/certificates.php">Your certificates</a></li>
-                            <li><a href="/academy/billing.php">Membership and billing</a></li>
-                            <li><a href="/academy/account.php">Your account</a></li>
-                            <li><a href="/academy.html#courses">All courses</a></li>
-                        </ul>
+                    <aside class="dashboard-aside">
+                        <div class="panel">
+                            <h2>One lesson. One small project.</h2>
+                            <p>Choose a small task you can finish today. Leave yourself a note about what to try next time.</p>
+                            <ol>
+                                <li>Pick one idea to focus on.</li>
+                                <li>Make something with it.</li>
+                                <li>Explain what you learned without your notes.</li>
+                            </ol>
+                            <ul class="dashboard-links">
+                                <li><a href="/academy/certificates.php"><?= icon('award') ?> Your certificates</a></li>
+                                <li><a href="/academy/billing.php"><?= icon('chart') ?> Membership and billing</a></li>
+                                <li><a href="/academy/account.php"><?= icon('phone') ?> Your account</a></li>
+                                <li><a href="/academy.html#courses"><?= icon('list') ?> All courses</a></li>
+                            </ul>
+                        </div>
                     </aside>
                 </div>
+
+<?php if ($explore): ?>
+                <section class="dashboard-explore" aria-labelledby="explore-title">
+                    <h2 class="dashboard-section-title" id="explore-title"><?= $courses ? 'Explore more courses' : 'Choose your first course' ?></h2>
+                    <div class="course-grid">
+<?php foreach ($explore as $course) {
+    try {
+        $hasSample = (bool) course_sample($course['slug']);
+    } catch (SupabaseError) {
+        $hasSample = false;
+    }
+    render_course_card($course, $hasSample);
+} ?>
+                    </div>
+                </section>
+<?php endif; ?>
             </div>
         </section>
     </main>

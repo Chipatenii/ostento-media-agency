@@ -8,6 +8,7 @@ $titles = array_column(catalogue(), 'title', 'id');
 $ready = commerce_ready();
 header('Cache-Control: public, max-age=300');
 academy_page_start([
+    'section' => 'pricing',
     'title' => 'Pricing and membership | Ostento Academy',
     'description' => 'Start free with the Ostento Academy course outlines and sample lessons, buy a single course, or choose a membership.',
     'canonical' => absolute_url('/academy/pricing.php'),

@@ -309,7 +309,15 @@ def run_public():
     check("the Academy home lists the courses from the database",
           status == 200 and text.count('class="course-card ') == 3 and "Web Design &amp; Development" in text, status)
     check("the Academy home has a canonical address", '<link rel="canonical" href="%s/academy.html">' % ORIGIN in text)
-    check("every course has a sample, so the home says so", "Each one has a free sample lesson" in text)
+    check("every course has a sample, so the home says so", "Each one has a free lesson" in text)
+    check("the Academy bar is on the home, signed out", 'class="academy-bar"' in text
+          and 'data-state="unknown"' in text and "academy-ui.js" in text and 'href="/academy/pricing.php"' in text)
+    check("course cards show topics and the free lesson badge", "course-card__badge" in text and "topics" in text)
+    status, text, hdrs = v.get("/academy/api/me.php")
+    check("me.php says a visitor is signed out, never cached",
+          status == 200 and json.loads(text) == {"signed_in": False} and "no-store" in (hdrs.get("Cache-Control") or ""), text)
+    status, _, _ = v.request("POST", "/academy/api/me.php", {})
+    check("me.php refuses anything but GET", status == 405, status)
     status, text, _ = v.get("/academy/graphic-design.html")
     check("a course page renders from its record", status == 200 and "Description of Graphic Design." in text
           and "Part two" in text and "graphic-design-sample.html" in text, status)
@@ -400,7 +408,7 @@ def run_admin():
     check("a course without a sample offers no sample link", "photography-basics-sample.html" not in text)
     status, text, _ = visitor.get("/academy.html")
     check("the Academy home now lists four courses", text.count('class="course-card ') == 4)
-    check("the home no longer claims every course has a sample", "Each one has a free sample lesson" not in text)
+    check("the home no longer claims every course has a sample", "Each one has a free lesson" not in text)
 
     status, text, _ = a.form("/academy/admin/course.php", dict(fields, csrf=token, slug="graphic-design"), cover)
     check("a second course cannot take an existing address", "already uses that web address" in text)
@@ -499,7 +507,11 @@ def run_learning():
 
     visitor = Browser()
     status, text, _ = visitor.get("/academy/graphic-design.html")
-    check("an open course offers enrolment", "Enrol at no cost" in text and "/academy/enroll.php?course=graphic-design" in text)
+    check("an open course offers enrolment", "Enrol for free" in text and "/academy/enroll.php?course=graphic-design" in text)
+    check("the course page lists its content with the free lesson unlocked",
+          'class="curriculum"' in text and "curriculum__item--free" in text and "curriculum__lock" in text)
+    check("the course page has a phone enrol bar and a member panel for the script",
+          "course-mobilebar" in text and 'data-enrol="graphic-design"' in text and "data-enrol-member hidden" in text)
     status, _, hdrs = visitor.get("/academy/enroll.php?course=graphic-design")
     check("enrolling while signed out goes to sign in and back",
           status == 303 and "next=%2Facademy%2Fenroll.php%3Fcourse%3Dgraphic-design" in (hdrs.get("Location") or ""), hdrs.get("Location"))
@@ -525,6 +537,9 @@ def run_learning():
     check("the first lesson opens", status == 200 and "Lesson 1 of 2" in text and "Sample of Graphic Design" in text, status)
     status, text, _ = s.get(lesson_url)
     check("the required lesson shows its checklist", "One is loudest" in text and "Mark lesson complete" in text)
+    check("the lesson has the course contents beside it, with this lesson current",
+          'class="panel course-contents"' in text and 'aria-current="page">' in text and "lesson-pager" in text and 'rel="prev"' in text)
+    check("the Academy bar shows the student signed in", 'data-state="signed-in"' in text and ">TT<" in text and "academy-ui.js" not in text)
     token = csrf(text)
     status, body, _ = s.request("POST", "/academy/api/progress.php", {"lesson_id": required["id"], "checklist_done": [True, False]})
     check("a half-finished checklist is saved", status == 200 and mock_state()["progress"], body)
@@ -540,6 +555,13 @@ def run_learning():
 
     status, text, _ = s.get("/academy/dashboard.php")
     check("the dashboard shows the progress", "1 of 1 required lessons complete" in text and 'aria-valuenow="100"' in text)
+    check("the dashboard counts the certificate", "dashboard-stats" in text and "<strong>1</strong><span>certificate</span>" in text)
+    status, text, _ = s.get("/academy/api/me.php")
+    me = json.loads(text) if status == 200 else {}
+    check("me.php reports the student and their course progress",
+          me.get("signed_in") is True and me.get("first_name") == "Test" and me.get("initials") == "TT"
+          and me.get("courses", {}).get("graphic-design", {}).get("percent") == 100
+          and me["courses"]["graphic-design"]["complete"] is True, text)
     status, text, _ = s.get("/academy/certificates.php")
     cert = list(mock_state()["certificates"].values())[0]
     check("the certificate is listed", "Graphic Design" in text and cert["id"] in text)

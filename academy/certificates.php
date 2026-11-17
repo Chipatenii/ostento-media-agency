@@ -14,7 +14,7 @@ try {
     $error = 'Your certificates could not be loaded right now. Please try again in a few minutes.';
 }
 
-academy_page_start(['title' => 'Your certificates | Ostento Academy']);
+academy_page_start(['section' => 'learning', 'student' => $student, 'title' => 'Your certificates | Ostento Academy']);
 ?>
     <main id="main" class="standalone-main">
         <section class="section academy-page">

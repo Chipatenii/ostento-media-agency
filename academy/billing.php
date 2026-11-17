@@ -49,7 +49,7 @@ function membership_state(array $s): string
     return $s['grace_ends_at'] && strtotime($s['grace_ends_at']) > time() ? 'Payment overdue' : 'Expired';
 }
 
-academy_page_start(['title' => 'Membership and billing | Ostento Academy']);
+academy_page_start(['section' => 'account', 'student' => $student, 'title' => 'Membership and billing | Ostento Academy']);
 ?>
     <main id="main" class="standalone-main">
         <section class="section academy-page">

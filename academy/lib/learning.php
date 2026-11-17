@@ -127,11 +127,15 @@ function render_lesson_tabs(array $lesson, string $practice): void
     <?php
 }
 
-function render_lesson_aside(array $lesson): void
+/** $before prints first in the sidebar: the course contents, on lesson pages. */
+function render_lesson_aside(array $lesson, ?callable $before = null): void
 {
     ?>
                     <aside class="lesson-aside">
-                        <div class="panel">
+<?php if ($before) {
+        $before();
+    } ?>
+                        <div class="panel lesson-tips">
                             <h2>Give this idea a little space.</h2>
                             <ol>
                                 <li>Read once with your attention on the main idea.</li>

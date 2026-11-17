@@ -34,7 +34,7 @@ if (!$courseId || $rating < 1 || $rating > 5) {
     }
 }
 
-academy_page_start(['title' => 'Your review | Ostento Academy']);
+academy_page_start(['section' => 'learning', 'student' => $student, 'title' => 'Your review | Ostento Academy']);
 ?>
     <main id="main" class="standalone-main">
         <section class="section">
