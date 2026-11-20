@@ -127,17 +127,37 @@ function academy_bar(array $page): void
         </div>
     </nav>
 <?php if (!$student): ?>
-    <script src="/assets/js/academy-ui.js?v=20261117-platform" defer></script>
+    <script src="/assets/js/academy-ui.js?v=20261120-catalogue" defer></script>
 <?php endif; ?>
     <?php
 }
 
-/** One course in a grid. $sample says whether it has a free lesson. */
-function render_course_card(array $course, bool $sample): void
+/** Five stars filled to the average. Read out as "Rated 4.6 out of 5". */
+function stars(float $average): string
+{
+    $percent = max(0, min(100, $average / 5 * 100));
+    return '<span class="stars" role="img" aria-label="Rated ' . h(number_format($average, 1)) . ' out of 5">'
+        . '<span class="stars__fill" style="width: ' . round($percent, 1) . '%"></span></span>';
+}
+
+/** "4.6 ★★★★★ (12)", or nothing for a course without approved reviews. */
+function rating_line(?array $rating, bool $long = false): string
+{
+    if (!$rating) {
+        return '';
+    }
+    $count = $long ? plural($rating['count'], 'rating') : '(' . $rating['count'] . ')';
+    return '<span class="rating-line"><strong>' . h(number_format($rating['average'], 1)) . '</strong>' . stars($rating['average'])
+        . '<span class="rating-line__count">' . h($count) . '</span></span>';
+}
+
+/** One course in a grid. $sample says whether it has a free lesson; $rating comes from course_rating(). */
+function render_course_card(array $course, bool $sample, ?array $rating = null): void
 {
     $topics = topic_count($course);
+    $search = strtolower($course['title'] . ' ' . $course['category'] . ' ' . $course['summary'] . ' ' . implode(' ', $course['syllabus'] ?? []));
     ?>
-                    <article class="course-card reveal" data-course-card="<?= h($course['slug']) ?>">
+                    <article class="course-card reveal" data-course-card="<?= h($course['slug']) ?>" data-category="<?= h(strtolower((string) $course['category'])) ?>" data-search="<?= h($search) ?>">
                         <div class="course-card__media">
                             <img src="<?= h(cover_url($course['cover'])) ?>" alt="" width="1536" height="1024" loading="lazy" decoding="async">
 <?php if ($sample): ?>
@@ -145,20 +165,15 @@ function render_course_card(array $course, bool $sample): void
 <?php endif; ?>
                         </div>
                         <div class="course-card__body">
-                            <span class="work-card__tag"><?= course_label($course) ?></span>
                             <h3><a class="course-card__link" href="<?= h(course_url($course)) ?>"><?= h($course['title']) ?></a></h3>
-                            <p><?= h($course['summary']) ?></p>
-                            <ul class="course-meta">
-<?php if ($topics): ?>
-                                <li><?= icon('list') ?> <?= h(plural($topics, 'topic')) ?></li>
-<?php endif; ?>
-                                <li><?= icon('phone') ?> Self-paced</li>
-                                <li><?= icon('award') ?> Certificate</li>
-                            </ul>
+                            <p class="course-card__byline">Ostento Academy</p>
+                            <?= rating_line($rating) ?>
+                            <p class="course-card__summary"><?= h($course['summary']) ?></p>
+                            <p class="course-card__facts"><?= h(implode(' · ', array_filter([$topics ? plural($topics, 'topic') : '', (string) $course['level'], 'Certificate']))) ?></p>
                             <div class="course-card__progress" data-course-progress hidden></div>
                             <div class="course-card__foot">
                                 <span class="course-card__price" data-course-status><?= h(course_price($course)) ?></span>
-                                <span class="course-card__cta" aria-hidden="true">View course <?= icon('arrow') ?></span>
+                                <span class="course-card__tag"><?= h(ucfirst(strtolower((string) $course['category']))) ?></span>
                             </div>
                         </div>
                     </article>

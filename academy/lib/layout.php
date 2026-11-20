@@ -44,7 +44,7 @@ function academy_page_start(array $page): void
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/style.css?v=20261117-academy">
+    <link rel="stylesheet" href="/assets/css/style.css?v=20261120-catalogue">
 <?php if (!empty($page['jsonld'])): ?>
     <script type="application/ld+json"><?= json_encode($page['jsonld'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
 <?php endif; ?>
@@ -191,7 +191,7 @@ function academy_page_end(array $scripts = []): void
     </div>
 
     <script src="/assets/js/meta-pixel.js?v=20261006-pixel-id" defer></script>
-    <script src="/assets/js/script.js?v=20261117-academy" defer></script>
+    <script src="/assets/js/script.js?v=20261120-catalogue" defer></script>
 <?php foreach ($scripts as $src): ?>
     <script src="/<?= h($src) ?>" defer></script>
 <?php endforeach; ?>

@@ -653,6 +653,25 @@ switch (true) {
             'reviewer_name' => explode(' ', $state['profiles'][$u['id']]['full_name'])[0], 'created_at' => date(DATE_ATOM)];
         reply(200, ['id' => $id, 'status' => 'pending']);
 
+    case $method === 'POST' && $path === '/rest/v1/rpc/course_outline':
+        // Like the migration: titles and order only, for a published course's published lessons.
+        if (!empty($state['no_outline'])) {
+            reply(404, ['message' => 'Could not find the function public.course_outline']);
+        }
+        $out = [];
+        foreach ($state['courses'] as $c) {
+            if ($c['slug'] === ($body['p_course_slug'] ?? '') && $c['is_published']) {
+                foreach ($state['lessons'] as $l) {
+                    if ($l['course_id'] === $c['id'] && $l['is_published']) {
+                        $out[] = ['title' => $l['title'], 'module_title' => $l['module_title'], 'position' => $l['position'],
+                            'is_sample' => !empty($l['is_sample']), 'has_video' => !empty($l['video_asset_id'])];
+                    }
+                }
+            }
+        }
+        usort($out, fn ($a, $b) => $a['position'] <=> $b['position']);
+        reply(200, $out);
+
     case $method === 'POST' && $path === '/rest/v1/rpc/sample_lesson':
         foreach ($state['courses'] as $c) {
             if ($c['slug'] === ($body['p_course_slug'] ?? '') && $c['is_published']) {

@@ -245,7 +245,11 @@ and the commerce foundation:
    that used to live in the website code.
 2. `database/migrations/20261117063012_student_admin.sql`: finding students and
    removing access, for the console's Students page.
-Video and payments need no database change.
+3. `database/migrations/20261120090000_course_outline.sql`: the public lesson
+   list on each course page ("Course content" in sections, titles only). Until
+   it is applied, course pages show the planned topics instead.
+Video and payments need no database change. Star ratings come from approved
+reviews, which visitors could already read.
 
 **Settings.** Copy `academy/lib/config.example.php` to your cPanel home folder,
 one level above `public_html`, as `ostento-academy-config.php`, and fill it in.

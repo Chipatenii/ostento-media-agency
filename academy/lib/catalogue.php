@@ -89,6 +89,60 @@ function course_sample(string $slug): ?array
     return is_array($sample) ? $sample : null;
 }
 
+/**
+ * The published lesson list of a course, for its "Course content": titles,
+ * modules, order, the free sample and whether there is video. Never lesson
+ * text. Null when it cannot be read (for example before the course_outline
+ * database update is applied), and the page falls back to the outline topics.
+ */
+function course_outline(string $slug): ?array
+{
+    $outline = cached('outline-' . $slug, function () use ($slug) {
+        try {
+            return db('rpc/course_outline', ['method' => 'POST', 'body' => ['p_course_slug' => $slug]]);
+        } catch (SupabaseError) {
+            return ['unavailable' => true];
+        }
+    });
+    return is_array($outline) && !isset($outline['unavailable']) ? $outline : null;
+}
+
+/** Approved reviews, newest first: [course_id => [review, ...]]. */
+function approved_reviews(): array
+{
+    try {
+        $rows = cached('reviews', fn () => db('course_reviews?select=course_id,rating,comment,reviewer_name,created_at&status=eq.approved&order=created_at.desc&limit=500'));
+    } catch (SupabaseError) {
+        return [];
+    }
+    $byCourse = [];
+    foreach (is_array($rows) ? $rows : [] as $row) {
+        $byCourse[$row['course_id']][] = $row;
+    }
+    foreach ($byCourse as &$list) {
+        usort($list, fn ($a, $b) => strcmp((string) $b['created_at'], (string) $a['created_at']));
+    }
+    return $byCourse;
+}
+
+/** A course's rating from its approved reviews, or null with none. */
+function course_rating(array $reviews): ?array
+{
+    if (!$reviews) {
+        return null;
+    }
+    $counts = array_fill_keys([5, 4, 3, 2, 1], 0);
+    foreach ($reviews as $r) {
+        $counts[max(1, min(5, (int) $r['rating']))]++;
+    }
+    $total = count($reviews);
+    $sum = 0;
+    foreach ($counts as $stars => $n) {
+        $sum += $stars * $n;
+    }
+    return ['average' => round($sum / $total, 1), 'count' => $total, 'counts' => $counts];
+}
+
 /* Original covers were /images/<name>; uploaded ones are uploads/covers/<name>. */
 function cover_url(?string $cover): string
 {

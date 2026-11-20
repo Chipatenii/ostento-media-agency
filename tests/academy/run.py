@@ -13,6 +13,7 @@ reviews). Python 3.9+, standard library only.
 """
 
 import http.cookiejar
+import glob
 import json
 import re
 import struct
@@ -313,6 +314,9 @@ def run_public():
     check("the Academy bar is on the home, signed out", 'class="academy-bar"' in text
           and 'data-state="unknown"' in text and "academy-ui.js" in text and 'href="/academy/pricing.php"' in text)
     check("course cards show topics and the free lesson badge", "course-card__badge" in text and "topics" in text)
+    check("the home has course search and category tabs",
+          "data-course-search" in text and 'name="q"' in text and "data-catalogue-tabs" in text and 'data-filter="design"' in text)
+    check("no ratings are shown before any review is approved", "rating-line" not in text and "What learners are saying" not in text)
     status, text, hdrs = v.get("/academy/api/me.php")
     check("me.php says a visitor is signed out, never cached",
           status == 200 and json.loads(text) == {"signed_in": False} and "no-store" in (hdrs.get("Cache-Control") or ""), text)
@@ -509,7 +513,7 @@ def run_learning():
     status, text, _ = visitor.get("/academy/graphic-design.html")
     check("an open course offers enrolment", "Enrol for free" in text and "/academy/enroll.php?course=graphic-design" in text)
     check("the course page lists its content with the free lesson unlocked",
-          'class="curriculum"' in text and "curriculum__item--free" in text and "curriculum__lock" in text)
+          'class="curriculum' in text and "curriculum__item--free" in text and "curriculum__lock" in text)
     check("the course page has a phone enrol bar and a member panel for the script",
           "course-mobilebar" in text and 'data-enrol="graphic-design"' in text and "data-enrol-member hidden" in text)
     status, _, hdrs = visitor.get("/academy/enroll.php?course=graphic-design")
@@ -579,6 +583,26 @@ def run_learning():
     check("a review is sent for approval", status == 303 and "notice=review" in (hdrs.get("Location") or ""))
     status, text, _ = a.get("/academy/admin/reviews.php")
     check("the admin sees it waiting", "The checklists made every lesson practical." in text)
+    review = next(r for r in mock_state()["reviews"].values() if r["comment"] == "The checklists made every lesson practical.")
+    a.form("/academy/admin/reviews.php", {"csrf": csrf(text), "review_id": review["id"], "status": "approved"})
+    status, text, _ = Browser().get("/academy/graphic-design.html")
+    check("an approved review gives the course a rating and student feedback",
+          "Student feedback" in text and "Rated 5.0 out of 5" in text and "The checklists made every lesson practical." in text
+          and '"aggregateRating"' in text)
+    check("with lessons published, the course page lists them in sections with the sample as a preview",
+          "content-section" in text and "Hierarchy in practice" in text and "Preview<span" in text and "Part two" not in text)
+    check("lesson text never reaches the public course page", "One is loudest" not in text)
+    status, text, _ = Browser().get("/academy.html")
+    check("the home shows the rating on the card and what learners are saying",
+          "rating-line" in text and "What learners are saying" in text)
+    set_mock("no_outline", True)
+    for f in glob.glob(os.path.join(TMP, "cache", "catalogue-outline-*.json")):
+        os.remove(f)
+    status, text, _ = Browser().get("/academy/graphic-design.html")
+    check("without the outline update, the course page falls back to its topics", status == 200 and "Part two" in text)
+    set_mock("no_outline", False)
+    for f in glob.glob(os.path.join(TMP, "cache", "catalogue-outline-*.json")):
+        os.remove(f)
 
     print("Giving and removing access")
     status, text, _ = a.get("/academy/admin/students.php?q=learner@example.com")
