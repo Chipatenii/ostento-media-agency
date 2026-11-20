@@ -26,10 +26,24 @@ function icon(string $name): string
         'clock' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
         'spark' => '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
         'arrow' => '<path d="M5 12h14M13 6l6 6-6 6"/>',
+        'pen' => '<path d="M12 19l7-7 3 3-7 7z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18z"/><path d="M2 2l7.6 7.6"/><circle cx="11" cy="11" r="2"/>',
+        'code' => '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
+        'megaphone' => '<path d="M3 11v2a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19.5 5.5a9 9 0 0 1 0 13"/>',
         'back' => '<path d="M19 12H5M11 6l-6 6 6 6"/>',
     ];
     return '<svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
         . ($paths[$name] ?? '') . '</svg>';
+}
+
+/** An icon for a course category, chosen from its name; a book for anything new. */
+function category_icon(string $category): string
+{
+    return match (true) {
+        (bool) preg_match('/design|art|creat|brand|photo|video/i', $category) => 'pen',
+        (bool) preg_match('/build|web|code|develop|tech|software|data/i', $category) => 'code',
+        (bool) preg_match('/grow|market|business|sales|social|ads/i', $category) => 'megaphone',
+        default => 'book',
+    };
 }
 
 function first_name(array $student): string

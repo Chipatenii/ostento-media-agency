@@ -1880,14 +1880,24 @@ html:has(.academy-bar) { scroll-padding-top: calc(var(--header-h) + var(--academ
 .course-card__body .course-card__price { font-size: var(--fs-400); }
 .course-card__tag { padding: 0.2rem 0.65rem; border-radius: var(--r-pill); background: var(--orange-tint); color: var(--orange-ink); font-size: var(--fs-100); font-weight: var(--w-semi); }
 
-/* Category tiles */
-.category-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-4); margin: 0; padding: 0; list-style: none; }
-.category-tiles a { display: grid; overflow: hidden; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text); transition: box-shadow var(--dur) var(--ease), transform var(--dur) var(--ease); }
-.category-tiles a:hover { box-shadow: var(--shadow-md); transform: translateY(-3px); color: var(--text); }
-.category-tiles img { width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
-.category-tiles__label { display: grid; gap: 0.2rem; padding: var(--sp-3) var(--sp-4); }
-.category-tiles__label strong { font-family: var(--font-display); font-size: var(--fs-500); }
-.category-tiles__label span { color: var(--text-muted); font-size: var(--fs-200); }
+/* Category bar under the hero: grows with the catalogue, no counts to go stale. */
+.category-strip { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--surface-2); }
+.category-strip__inner { display: flex; align-items: center; gap: var(--sp-4); padding-top: var(--sp-4); padding-bottom: var(--sp-4); }
+.category-strip__title { flex-shrink: 0; margin: 0; font-size: var(--fs-300); font-weight: var(--w-semi); color: var(--text-muted); }
+.category-strip__list { display: flex; gap: var(--sp-3); flex: 1; min-width: 0; margin: 0; padding: 0.2rem; list-style: none; overflow-x: auto; scrollbar-width: none; }
+.category-strip__list::-webkit-scrollbar { display: none; }
+.category-strip__list li { flex: 1 0 220px; }
+.category-strip__list a { display: flex; align-items: center; gap: var(--sp-2); height: 100%; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text); transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), transform var(--dur) var(--ease); }
+.category-strip__list a:hover { border-color: var(--border-orange); box-shadow: var(--shadow-md); transform: translateY(-2px); color: var(--text); }
+.category-strip__icon { display: inline-grid; place-items: center; width: 44px; height: 44px; flex: 0 0 auto; border-radius: 12px; background: var(--orange-tint); color: var(--orange-ink); }
+.category-strip__icon .icon { width: 22px; height: 22px; }
+.category-strip__text { display: grid; min-width: 0; }
+.category-strip__text strong { font-family: var(--font-display); font-size: var(--fs-400); }
+.category-strip__text span { overflow: hidden; color: var(--text-muted); font-size: var(--fs-200); white-space: nowrap; text-overflow: ellipsis; }
+@media (max-width: 760px) {
+    .category-strip__inner { flex-direction: column; align-items: stretch; gap: var(--sp-2); }
+    .category-strip__list li { flex: 0 0 72%; }
+}
 
 /* What learners are saying */
 .voice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--sp-4); }

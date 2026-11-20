@@ -50,7 +50,6 @@ foreach ($courses as $course) {
 }
 
 $count = count($courses);
-$topics = array_sum(array_map('topic_count', $courses));
 $sampleNote = match (true) {
     !$samples => 'Browse the course outlines and find your starting point.',
     count($samples) === $count => ($count === 1 ? 'It has' : 'Each one has') . ' a free lesson you can try without an account.',
@@ -76,7 +75,6 @@ academy_page_start([
         ], $courses, array_keys($courses)),
     ],
 ]);
-$countWords = [1 => 'One course', 2 => 'Two courses', 3 => 'Three courses', 4 => 'Four courses', 5 => 'Five courses', 6 => 'Six courses'];
 ?>
     <main id="main" class="standalone-main">
         <section class="section academy-hero">
@@ -129,25 +127,28 @@ $countWords = [1 => 'One course', 2 => 'Two courses', 3 => 'Three courses', 4 =>
             </div>
         </section>
 
-<?php if ($courses): ?>
-        <section class="academy-stats" aria-label="The Academy at a glance">
-            <div class="container academy-stats__grid">
-                <div><span class="academy-stats__icon"><?= icon('book') ?></span><strong><?= $count ?></strong><span><?= $count === 1 ? 'course' : 'courses' ?> to explore</span></div>
-<?php if ($topics): ?>
-                <div><span class="academy-stats__icon"><?= icon('list') ?></span><strong><?= $topics ?></strong><span>topics across the courses</span></div>
-<?php endif; ?>
-<?php if ($samples): ?>
-                <div><span class="academy-stats__icon"><?= icon('play') ?></span><strong><?= count($samples) ?></strong><span>free <?= count($samples) === 1 ? 'lesson' : 'lessons' ?>, no account needed</span></div>
-<?php endif; ?>
-                <div><span class="academy-stats__icon"><?= icon('award') ?></span><strong><?= icon('check') ?></strong><span>a certificate for every course you finish</span></div>
+<?php if ($categories): ?>
+        <nav class="category-strip" aria-labelledby="category-strip-title">
+            <div class="container category-strip__inner">
+                <h2 class="category-strip__title" id="category-strip-title">Browse by category</h2>
+                <ul class="category-strip__list">
+<?php foreach ($categories as $key => $cat): ?>
+                    <li>
+                        <a href="#courses" data-filter-link="<?= h($key) ?>">
+                            <span class="category-strip__icon"><?= icon(category_icon($key)) ?></span>
+                            <span class="category-strip__text"><strong><?= h($cat['label']) ?></strong><span><?= h(implode(', ', $cat['titles'])) ?></span></span>
+                        </a>
+                    </li>
+<?php endforeach; ?>
+                </ul>
             </div>
-        </section>
+        </nav>
 <?php endif; ?>
 
         <section class="section home-section" id="courses" aria-labelledby="academy-courses-title">
             <div class="container">
                 <div class="catalogue-head reveal">
-                    <h2 class="sec-title" id="academy-courses-title"><?= $count ? h($countWords[$count] ?? ($count . ' courses')) . ' to start with' : 'Our courses' ?></h2>
+                    <h2 class="sec-title" id="academy-courses-title">Explore our courses</h2>
                     <p class="muted"><?= h($sampleNote) ?></p>
                 </div>
 <?php if (!$courses): ?>
@@ -172,26 +173,6 @@ $countWords = [1 => 'One course', 2 => 'Two courses', 3 => 'Three courses', 4 =>
 <?php endif; ?>
             </div>
         </section>
-
-<?php if (count($categories) > 1): ?>
-        <section class="section home-section home-section--tint" aria-labelledby="academy-categories-title">
-            <div class="container">
-                <div class="home-head reveal">
-                    <h2 class="sec-title" id="academy-categories-title">Browse by category</h2>
-                </div>
-                <ul class="category-tiles">
-<?php foreach ($categories as $key => $cat): ?>
-                    <li class="reveal">
-                        <a href="#courses" data-filter-link="<?= h($key) ?>">
-                            <img src="<?= h($cat['cover']) ?>" alt="" width="1536" height="1024" loading="lazy" decoding="async">
-                            <span class="category-tiles__label"><strong><?= h($cat['label']) ?></strong><span><?= h(implode(', ', $cat['titles'])) ?></span></span>
-                        </a>
-                    </li>
-<?php endforeach; ?>
-                </ul>
-            </div>
-        </section>
-<?php endif; ?>
 
         <section class="section home-section" aria-labelledby="academy-method-title">
             <div class="container">

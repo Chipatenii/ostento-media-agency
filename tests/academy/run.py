@@ -316,6 +316,9 @@ def run_public():
     check("course cards show topics and the free lesson badge", "course-card__badge" in text and "topics" in text)
     check("the home has course search and category tabs",
           "data-course-search" in text and 'name="q"' in text and "data-catalogue-tabs" in text and 'data-filter="design"' in text)
+    check("the home shows categories, not a course count that goes stale",
+          'class="category-strip"' in text and "Explore our courses" in text and "to start with" not in text
+          and "Three courses" not in text and "academy-stats" not in text)
     check("no ratings are shown before any review is approved", "rating-line" not in text and "What learners are saying" not in text)
     status, text, hdrs = v.get("/academy/api/me.php")
     check("me.php says a visitor is signed out, never cached",
