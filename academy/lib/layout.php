@@ -3,13 +3,11 @@
 // change index.html or the script, then run python3 tools/academy.py.
 declare(strict_types=1);
 
-/**
- * @param array{title:string,description?:string,canonical?:string,image?:string,
- *   jsonld?:array,noscript_css?:string,section?:string,student?:array} $page
- *   With no canonical the page is noindex. section marks the Academy bar link;
- *   student (private pages only) shows the bar signed in.
- */
-function academy_page_start(array $page): void
+/** The site's script, for the student portal and admin console shells (lib/shell.php). */
+const ACADEMY_SITE_SCRIPT = '/assets/js/script.js?v=20261127-shells';
+
+/** <!DOCTYPE> to </head>, shared by every Academy page and shell. */
+function academy_head(array $page): void
 {
 ?>
 <!DOCTYPE html>
@@ -44,7 +42,7 @@ function academy_page_start(array $page): void
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/style.css?v=20261120-catalogue">
+    <link rel="stylesheet" href="/assets/css/style.css?v=20261127-shells">
 <?php if (!empty($page['jsonld'])): ?>
     <script type="application/ld+json"><?= json_encode($page['jsonld'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
 <?php endif; ?>
@@ -54,6 +52,19 @@ function academy_page_start(array $page): void
         [data-needs-js] { display: none !important; }<?= $page['noscript_css'] ?? '' ?>
     </style></noscript>
 </head>
+<?php
+}
+
+/**
+ * @param array{title:string,description?:string,canonical?:string,image?:string,
+ *   jsonld?:array,noscript_css?:string,section?:string,student?:array} $page
+ *   With no canonical the page is noindex. section marks the Academy bar link;
+ *   student (private pages only) shows the bar signed in.
+ */
+function academy_page_start(array $page): void
+{
+    academy_head($page);
+?>
 <body>
     <a class="skip-link" href="#main">Skip to content</a>
 
@@ -191,7 +202,7 @@ function academy_page_end(array $scripts = []): void
     </div>
 
     <script src="/assets/js/meta-pixel.js?v=20261006-pixel-id" defer></script>
-    <script src="/assets/js/script.js?v=20261120-catalogue" defer></script>
+    <script src="/assets/js/script.js?v=20261127-shells" defer></script>
 <?php foreach ($scripts as $src): ?>
     <script src="/<?= h($src) ?>" defer></script>
 <?php endforeach; ?>

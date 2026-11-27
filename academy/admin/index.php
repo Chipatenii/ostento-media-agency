@@ -60,7 +60,7 @@ admin_page_start('Courses', 'courses');
                                 <td class="admin-actions">
                                     <a href="lessons.php?course=<?= h($course['id']) ?>">Lessons</a>
 <?php if ($course['is_published']): ?>
-                                    <a href="/academy/<?= h($course['slug']) ?>.html">View</a>
+                                    <a href="/academy/<?= h($course['slug']) ?>.html" target="_blank" rel="noopener">View<span class="visually-hidden"> on the site (opens in a new tab)</span> <span aria-hidden="true">&#8599;</span></a>
 <?php endif; ?>
                                 </td>
                             </tr>

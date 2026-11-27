@@ -54,7 +54,7 @@ foreach ([true, false] as $wantStarted) {
 }
 $lessonsDone = count(array_filter($progress, fn ($p) => !empty($p['completed_at'])));
 
-academy_page_start(['section' => 'learning', 'student' => $student, 'title' => 'My learning | Ostento Academy']);
+portal_page_start(['section' => 'learning', 'student' => $student, 'title' => 'My learning | Ostento Academy']);
 ?>
     <main id="main" class="standalone-main">
         <section class="section academy-page">
@@ -165,12 +165,6 @@ academy_page_start(['section' => 'learning', 'student' => $student, 'title' => '
                                 <li>Make something with it.</li>
                                 <li>Explain what you learned without your notes.</li>
                             </ol>
-                            <ul class="dashboard-links">
-                                <li><a href="/academy/certificates.php"><?= icon('award') ?> Your certificates</a></li>
-                                <li><a href="/academy/billing.php"><?= icon('chart') ?> Membership and billing</a></li>
-                                <li><a href="/academy/account.php"><?= icon('phone') ?> Your account</a></li>
-                                <li><a href="/academy.html#courses"><?= icon('list') ?> All courses</a></li>
-                            </ul>
                         </div>
                     </aside>
                 </div>
@@ -194,4 +188,4 @@ academy_page_start(['section' => 'learning', 'student' => $student, 'title' => '
         </section>
     </main>
 <?php
-academy_page_end();
+portal_page_end();

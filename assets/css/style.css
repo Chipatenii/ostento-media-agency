@@ -1995,9 +1995,91 @@ html:has(.academy-bar) { scroll-padding-top: calc(var(--header-h) + var(--academ
     .academy-search .btn { padding: 0.7rem 1rem; }
 }
 
+/* ---------- Academy app shells (academy/lib/shell.php) ----------
+   The student portal and the admin console each have their own frame, so
+   they never look like the public website or like each other. */
+.app { --header-h: 0px; min-height: 100vh; background: #F4F5F9; }
+.app .standalone-main > .section:first-child { padding-top: clamp(1.5rem, 4vw, 2.5rem); }
+.app .section { padding-bottom: clamp(2.5rem, 6vw, 4rem); }
+
+/* Student portal: a light app bar with its own navigation. */
+.app--portal { --portal-h: 68px; }
+.portal-top { position: sticky; top: 0; z-index: 100; background: var(--white); border-bottom: 1px solid var(--border); box-shadow: var(--shadow-sm); }
+.portal-top__inner { display: flex; align-items: center; gap: var(--sp-4); min-height: var(--portal-h); }
+.portal-brand { display: inline-flex; align-items: center; gap: 0.6rem; flex-shrink: 0; color: var(--text); }
+.portal-brand img { width: 36px; height: 36px; border-radius: 10px; }
+.portal-brand__text { display: grid; line-height: 1.15; }
+.portal-brand__text strong { font-family: var(--font-display); font-size: var(--fs-300); }
+.portal-brand__text span { color: var(--teal); font-size: var(--fs-100); font-weight: var(--w-semi); letter-spacing: 0.06em; text-transform: uppercase; }
+.portal-nav { flex: 1; min-width: 0; }
+.portal-nav ul { display: flex; gap: 0.25rem; margin: 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: none; }
+.portal-nav ul::-webkit-scrollbar { display: none; }
+.portal-nav a { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 44px; padding: 0 0.85rem; border-radius: var(--r-pill); color: var(--text-muted); font-size: var(--fs-200); font-weight: var(--w-semi); white-space: nowrap; }
+.portal-nav a:hover { background: var(--surface-2); color: var(--text); }
+.portal-nav a[aria-current="page"] { background: rgba(31, 122, 116, 0.1); color: var(--teal); }
+.portal-top__end { display: flex; align-items: center; gap: var(--sp-2); flex-shrink: 0; }
+.portal-exit { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 40px; padding: 0 0.9rem; border: 1px solid var(--border-2); border-radius: var(--r-pill); color: var(--text); font-size: var(--fs-200); font-weight: var(--w-semi); }
+.portal-exit:hover { border-color: var(--orange-ink); color: var(--orange-ink); }
+.portal-user { display: inline-flex; align-items: center; gap: 0.45rem; font-size: var(--fs-200); font-weight: var(--w-semi); }
+.portal-signout { min-height: 40px; padding: 0 0.6rem; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: var(--fs-200); cursor: pointer; }
+.portal-signout:hover { color: var(--danger); }
+.app--portal .course-aside, .app--portal .lesson-aside { top: calc(var(--portal-h) + var(--sp-3)); }
+.app-footer { padding: var(--sp-4) 0; border-top: 1px solid var(--border); background: var(--white); font-size: var(--fs-200); color: var(--text-muted); }
+.app-footer .container { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
+.app-footer span { margin-right: auto; }
+.app-footer a { color: var(--text-muted); }
+.app-footer a:hover { color: var(--text); }
+
+/* Admin console: a dark sidebar app, unmistakably the back office. */
+.admin-shell { display: grid; grid-template-columns: 260px minmax(0, 1fr); min-height: 100vh; }
+.admin-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: var(--sp-4); height: 100vh; padding: var(--sp-4) var(--sp-3); background: var(--navy); color: #C9D1E3; }
+.admin-side__brand { display: flex; align-items: center; gap: 0.7rem; padding: 0 var(--sp-1); color: var(--white); }
+.admin-side__brand:hover { color: var(--white); }
+.admin-side__brand img { width: 40px; height: 40px; border-radius: 10px; background: var(--white); }
+.admin-side__brand > span { display: grid; gap: 0.25rem; line-height: 1.1; }
+.admin-side__brand strong { font-family: var(--font-display); font-size: var(--fs-300); }
+.admin-side__badge { justify-self: start; padding: 0.15rem 0.55rem; border-radius: var(--r-pill); background: var(--orange); color: var(--navy); font-size: var(--fs-100); font-weight: var(--w-bold); letter-spacing: 0.04em; text-transform: uppercase; }
+.admin-side__nav ul { display: grid; gap: 0.2rem; margin: 0; padding: 0; list-style: none; }
+.admin-side__nav a { display: flex; align-items: center; gap: 0.7rem; min-height: 44px; padding: 0 var(--sp-2); border-radius: var(--r-sm); color: #C9D1E3; font-size: var(--fs-300); font-weight: var(--w-medium); }
+.admin-side__nav a:hover { background: rgba(255, 255, 255, 0.07); color: var(--white); }
+.admin-side__nav a[aria-current="page"] { background: rgba(255, 106, 26, 0.16); color: var(--white); box-shadow: inset 3px 0 0 var(--orange); }
+.admin-side__nav .icon { color: var(--orange-soft); }
+.admin-side__foot { display: grid; gap: 0.2rem; margin-top: auto; padding-top: var(--sp-3); border-top: 1px solid rgba(255, 255, 255, 0.1); }
+.admin-side__who { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 var(--sp-1); padding: 0 var(--sp-1); font-size: var(--fs-200); }
+.admin-side__who strong { color: var(--white); }
+.admin-side__link { display: flex; align-items: center; gap: 0.3rem; min-height: 40px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: #C9D1E3; font: inherit; font-size: var(--fs-200); text-align: left; cursor: pointer; }
+.admin-side__link:hover { background: rgba(255, 255, 255, 0.07); color: var(--white); }
+.admin-content { min-width: 0; padding: clamp(1.5rem, 4vw, 2.5rem); }
+.admin-container { max-width: 1120px; margin: 0 auto; }
+.app--admin .academy-title { font-size: clamp(1.8rem, 3vw, 2.5rem); }
+
+@media (max-width: 1000px) {
+    .portal-brand__text strong { display: none; }
+    .portal-user__name { display: none; }
+}
+@media (max-width: 900px) {
+    .admin-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+    .admin-side { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-3); }
+    .admin-side__nav { order: 3; flex: 1 0 100%; }
+    .admin-side__nav ul { display: flex; overflow-x: auto; scrollbar-width: none; }
+    .admin-side__nav a { white-space: nowrap; }
+    .admin-side__foot { margin: 0 0 0 auto; padding: 0; border: 0; display: flex; }
+    .admin-side__who { display: none; }
+}
+@media (max-width: 760px) {
+    .app--portal { --portal-h: auto; }
+    .portal-top__inner { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); padding-top: var(--sp-1); padding-bottom: var(--sp-1); }
+    .portal-nav { order: 3; flex: 1 0 100%; }
+    .portal-top__end { margin-left: auto; }
+    .portal-exit { padding: 0 0.7rem; }
+    .portal-nav a span { font-size: var(--fs-200); }
+    .app--portal .course-aside, .app--portal .lesson-aside { top: var(--sp-3); }
+}
+
 /* A certificate prints on its own: no header, footer, buttons or banners. */
 @media print {
-    .site-header, .site-footer, .whatsapp-float, .cookie-banner, .cookie-modal, .skip-link, .no-print, .academy-bar, .course-mobilebar { display: none !important; }
+    .site-header, .site-footer, .whatsapp-float, .cookie-banner, .cookie-modal, .skip-link, .no-print, .academy-bar, .course-mobilebar, .portal-top, .app-footer { display: none !important; }
+    .app { background: #fff; }
     .standalone-main > .section:first-child, .academy-page { padding: 0 !important; }
     .academy-bar ~ .standalone-main > .section:first-child { padding: 0 !important; }
     .certificate { box-shadow: none; border-color: #999; }

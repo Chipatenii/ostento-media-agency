@@ -15,7 +15,9 @@ $enabled = sign_in_enabled();
 $signupOpen = accounts_enabled();
 $firstName = $student ? explode(' ', trim((string) $student['profile']['full_name']))[0] : '';
 
-academy_page_start(['section' => 'account', 'student' => $student, 'title' => ($student ? 'Your account' : 'Sign in') . ' | Ostento Academy']);
+$student
+    ? portal_page_start(['section' => 'account', 'student' => $student, 'title' => 'Your account | Ostento Academy'])
+    : academy_page_start(['section' => 'account', 'title' => 'Sign in | Ostento Academy']);
 ?>
     <main id="main" class="standalone-main">
         <section class="section academy-page">
@@ -130,4 +132,4 @@ academy_page_start(['section' => 'account', 'student' => $student, 'title' => ($
         </section>
     </main>
 <?php
-academy_page_end(['assets/js/academy-account.js']);
+$student ? portal_page_end(['assets/js/academy-account.js']) : academy_page_end(['assets/js/academy-account.js']);

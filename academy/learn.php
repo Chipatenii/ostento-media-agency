@@ -30,7 +30,7 @@ if (!$lessons) {
         $access = student_access($student);
     } catch (SupabaseError) {
     }
-    academy_page_start(['section' => 'learning', 'student' => $student, 'title' => $course['title'] . ' | Ostento Academy']);
+    portal_page_start(['section' => 'learning', 'student' => $student, 'title' => $course['title'] . ' | Ostento Academy']);
     ?>
     <main id="main" class="standalone-main">
         <section class="section">
@@ -52,7 +52,7 @@ if (!$lessons) {
         </section>
     </main>
     <?php
-    academy_page_end();
+    portal_page_end();
     exit;
 }
 
@@ -104,7 +104,7 @@ if (form_posted($student)) {
 $certificateId = valid_uuid($_GET['certificate'] ?? null);
 $checked = $completed ? array_fill(0, count($lesson['checklist']), true) : ($progress['checklist_done'] ?? []);
 
-academy_page_start(['section' => 'learning', 'student' => $student, 'title' => $lesson['title'] . ' | ' . $course['title'] . ' | Ostento Academy', 'noscript_css' => LESSON_NOSCRIPT_CSS]);
+portal_page_start(['section' => 'learning', 'student' => $student, 'title' => $lesson['title'] . ' | ' . $course['title'] . ' | Ostento Academy', 'noscript_css' => LESSON_NOSCRIPT_CSS]);
 ?>
     <main id="main" class="standalone-main">
         <section class="section academy-page">
@@ -112,7 +112,7 @@ academy_page_start(['section' => 'learning', 'student' => $student, 'title' => $
                 <nav class="breadcrumb" aria-label="Breadcrumb">
                     <ol>
                         <li><a href="/academy/dashboard.php">My learning</a></li>
-                        <li><a href="<?= h(course_url($course)) ?>"><?= h($course['title']) ?></a></li>
+                        <li><span><?= h($course['title']) ?></span></li>
                         <li><span aria-current="page">Lesson <?= $index + 1 ?></span></li>
                     </ol>
                 </nav>
@@ -174,4 +174,4 @@ render_lesson_tabs($lesson, (string) ob_get_clean());
         </section>
     </main>
 <?php
-academy_page_end(['assets/js/academy-lesson.js']);
+portal_page_end(['assets/js/academy-lesson.js']);

@@ -31,7 +31,7 @@ $price = $pending ? (int) $pending['amount_minor'] : ($course['price_minor'] ===
 $days = $pending ? $pending['access_days'] : $course['access_days'];
 $enrolled = isset($access[$course['id']]);
 
-academy_page_start(['section' => 'learning', 'student' => $student, 'title' => 'Checkout: ' . $course['title'] . ' | Ostento Academy']);
+portal_page_start(['section' => 'learning', 'student' => $student, 'title' => 'Checkout: ' . $course['title'] . ' | Ostento Academy']);
 ?>
     <main id="main" class="standalone-main">
         <section class="section academy-page">
@@ -67,4 +67,4 @@ academy_page_start(['section' => 'learning', 'student' => $student, 'title' => '
         </section>
     </main>
 <?php
-academy_page_end(['assets/js/academy-payment.js']);
+portal_page_end(['assets/js/academy-payment.js']);

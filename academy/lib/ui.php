@@ -130,7 +130,7 @@ function academy_bar(array $page): void
 <?php if ($student): ?>
             <div class="academy-bar__account" data-academy-account data-state="signed-in">
 <?php if (($student['profile']['role'] ?? '') === 'admin'): ?>
-                <a class="academy-bar__admin" href="/academy/admin/"<?= $section === 'admin' ? ' aria-current="page"' : '' ?>>Admin</a>
+                <a class="academy-bar__admin" href="/academy/admin/"<?= $section === 'admin' ? ' aria-current="page"' : '' ?>>Admin console</a>
 <?php endif; ?>
                 <a class="academy-avatar" href="/academy/account.php"<?= $section === 'account' ? ' aria-current="page"' : '' ?>><span class="academy-avatar__initials" aria-hidden="true"><?= h(initials($student)) ?></span><span class="academy-avatar__name"><span class="visually-hidden">Your account: </span><?= h(first_name($student)) ?></span></a>
             </div>
@@ -142,7 +142,7 @@ function academy_bar(array $page): void
         </div>
     </nav>
 <?php if (!$student): ?>
-    <script src="/assets/js/academy-ui.js?v=20261120-catalogue" defer></script>
+    <script src="/assets/js/academy-ui.js?v=20261127-shells" defer></script>
 <?php endif; ?>
     <?php
 }

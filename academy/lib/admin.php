@@ -22,21 +22,21 @@ function require_admin(): array
     $student = require_student();
     if (($student['profile']['role'] ?? '') !== 'admin') {
         http_response_code(403);
-        academy_page_start(['section' => 'admin', 'student' => $student, 'title' => 'Administrators only | Ostento Academy']);
+        portal_page_start(['section' => '', 'student' => $student, 'title' => 'Administrators only | Ostento Academy']);
         ?>
     <main id="main" class="standalone-main">
         <section class="section">
             <div class="container">
                 <div class="sec-head">
                     <h1 class="sec-title">Administrators only</h1>
-                    <p>This account does not have access to the Academy admin console.</p>
+                    <p>This account is a student account, so it cannot open the Academy admin console.</p>
                 </div>
-                <a class="btn btn--primary" href="/academy/account.php">Back to your account</a>
+                <a class="btn btn--primary" href="/academy/dashboard.php">Back to my learning</a>
             </div>
         </section>
     </main>
         <?php
-        academy_page_end();
+        portal_page_end();
         exit;
     }
     return $student;
@@ -175,34 +175,22 @@ function remove_cover_upload(?string $cover): void
     }
 }
 
+/** The admin console frame (lib/shell.php): sidebar navigation, then the page. */
 function admin_page_start(string $title, string $current): void
 {
-    academy_page_start(['section' => 'admin', 'student' => current_student(), 'title' => $title . ' | Academy admin']);
-    $links = ['courses' => ['/academy/admin/', 'Courses'], 'students' => ['/academy/admin/students.php', 'Students'],
-        'memberships' => ['/academy/admin/memberships.php', 'Memberships'], 'reviews' => ['/academy/admin/reviews.php', 'Reviews']];
+    admin_shell_start($title, $current, current_student());
     ?>
-    <main id="main" class="standalone-main admin-main">
-        <section class="section academy-page">
-            <div class="container">
-                <nav class="admin-bar" aria-label="Academy admin">
-                    <span class="work-card__tag">Academy admin</span>
-<?php foreach ($links as $key => [$href, $label]): ?>
-                    <a href="<?= h($href) ?>"<?= $key === $current ? ' aria-current="page"' : '' ?>><?= h($label) ?></a>
-<?php endforeach; ?>
-                    <a href="/academy.html">View the Academy <span aria-hidden="true">&#8599;</span></a>
-                </nav>
+            <div class="admin-container">
     <?php
 }
 
-/** @param string[] $scripts as for academy_page_end() */
+/** @param string[] $scripts paths from the site root, as for academy_page_end() */
 function admin_page_end(array $scripts = []): void
 {
     ?>
             </div>
-        </section>
-    </main>
     <?php
-    academy_page_end($scripts);
+    admin_shell_end($scripts);
 }
 
 function admin_notice(?string $saved, ?string $error): void

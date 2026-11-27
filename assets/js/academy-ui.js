@@ -141,7 +141,7 @@
     function account(me) {
         slot.textContent = "";
         if (me.admin) {
-            var admin = el("a", "academy-bar__admin", "Admin");
+            var admin = el("a", "academy-bar__admin", "Admin console");
             admin.href = "/academy/admin/";
             slot.appendChild(admin);
         }

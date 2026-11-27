@@ -366,6 +366,11 @@ def run_admin():
     save_state(state)
     status, text, _ = a.get("/academy/admin/")
     check("an administrator sees every course", status == 200 and text.count("course.php?id=") == 3, status)
+    check("the admin console has its own frame, apart from the website and the student portal",
+          'class="app app--admin"' in text and "Admin console" in text and 'class="admin-side"' in text
+          and 'href="/academy/admin/" aria-current="page"' in text and 'target="_blank"' in text
+          and "site-header" not in text and "academy-bar" not in text and "portal-top" not in text
+          and "/academy/dashboard.php" not in text and "meta-pixel" not in text)
 
     status, text, _ = a.get("/academy/admin/course.php")
     token = csrf(text)
@@ -546,7 +551,10 @@ def run_learning():
     check("the required lesson shows its checklist", "One is loudest" in text and "Mark lesson complete" in text)
     check("the lesson has the course contents beside it, with this lesson current",
           'class="panel course-contents"' in text and 'aria-current="page">' in text and "lesson-pager" in text and 'rel="prev"' in text)
-    check("the Academy bar shows the student signed in", 'data-state="signed-in"' in text and ">TT<" in text and "academy-ui.js" not in text)
+    check("lessons open in the student portal, not the public website frame",
+          'class="app app--portal"' in text and 'class="portal-top"' in text and ">TT<" in text and "data-app-sign-out" in text
+          and "site-header" not in text and "academy-bar" not in text and "site-footer" not in text and "academy-ui.js" not in text
+          and "meta-pixel" not in text and 'href="/academy/admin/"' not in text)
     token = csrf(text)
     status, body, _ = s.request("POST", "/academy/api/progress.php", {"lesson_id": required["id"], "checklist_done": [True, False]})
     check("a half-finished checklist is saved", status == 200 and mock_state()["progress"], body)
@@ -562,6 +570,8 @@ def run_learning():
 
     status, text, _ = s.get("/academy/dashboard.php")
     check("the dashboard shows the progress", "1 of 1 required lessons complete" in text and 'aria-valuenow="100"' in text)
+    check("the dashboard is in the portal with My learning marked as the current tab",
+          'class="portal-top"' in text and 'href="/academy/dashboard.php" aria-current="page"' in text and "Browse courses" in text)
     check("the dashboard counts the certificate", "dashboard-stats" in text and "<strong>1</strong><span>certificate</span>" in text)
     status, text, _ = s.get("/academy/api/me.php")
     me = json.loads(text) if status == 200 else {}

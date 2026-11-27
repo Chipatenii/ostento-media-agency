@@ -42,7 +42,7 @@ if (form_posted($student)) {
     }
 }
 
-academy_page_start(['section' => 'learning', 'student' => $student, 'title' => 'Enrol in ' . $course['title'] . ' | Ostento Academy']);
+portal_page_start(['section' => 'learning', 'student' => $student, 'title' => 'Enrol in ' . $course['title'] . ' | Ostento Academy']);
 ?>
     <main id="main" class="standalone-main">
         <section class="section academy-page">
@@ -72,4 +72,4 @@ academy_page_start(['section' => 'learning', 'student' => $student, 'title' => '
         </section>
     </main>
 <?php
-academy_page_end();
+portal_page_end();
