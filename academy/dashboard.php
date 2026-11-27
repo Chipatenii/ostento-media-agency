@@ -124,7 +124,7 @@ academy_page_start(['section' => 'learning', 'student' => $student, 'title' => '
                                     <?= progress_bar($s['percent'], $course['title'] . ' progress') ?>
                                     <span><?= $s['total'] ? $s['percent'] . '%' : '' ?></span>
                                 </div>
-                                <p><?= $s['total'] ? h($s['done'] . ' of ' . $s['total'] . ' required lessons complete') : 'Your lessons are being prepared.' ?></p>
+                                <p><?= $s['total'] ? h($s['done'] . ' of ' . $s['total'] . ' required lessons complete') : ($s['lessons'] ? h(plural($s['lessons'], 'lesson') . ' ready so far. More are on the way.') : 'Your lessons are being prepared.') ?></p>
                                 <div class="learning-card__actions">
 <?php if ($s['next']): ?>
                                     <a class="btn btn--primary" href="<?= h(lesson_url($course, $s['next'])) ?>"><?= $s['complete'] ? 'Revisit your learning' : ($s['started'] ? 'Continue learning' : 'Start learning') ?></a>

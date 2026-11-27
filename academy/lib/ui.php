@@ -77,7 +77,7 @@ function plural(int $n, string $one, ?string $many = null): string
  * A student's place in one course.
  * @param array $lessons the course's published lessons, in order
  * @param array $progress [lesson_id => progress row]
- * @return array{done:int,total:int,percent:int,next:?array,complete:bool,started:bool}
+ * @return array{done:int,total:int,percent:int,next:?array,complete:bool,started:bool,lessons:int}
  */
 function course_progress(array $lessons, array $progress): array
 {
@@ -98,6 +98,7 @@ function course_progress(array $lessons, array $progress): array
         'next' => $next ?? ($lessons[0] ?? null),
         'complete' => $required && $done === count($required),
         'started' => $started,
+        'lessons' => count($lessons),
     ];
 }
 
